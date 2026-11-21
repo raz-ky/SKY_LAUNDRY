@@ -479,22 +479,33 @@ app.get('/api/owner/attendance', requireAuth, requireOwner, asyncRoute(async (re
   res.json({ daily: await signAttendancePhotos(daily), monthly: summary });
 }));
 app.patch('/api/owner/attendance/:id/review', requireAuth, requireOwner, asyncRoute(async (req, res) => {
-  const { data: row, error: readError } = await adminDb.from('absensi').select('*').eq('id', req.params.id).single();
-  if (readError) return fail(res, readError);
-  const decision = req.body?.decision;
-  if (!['approve','reject'].includes(decision)) return res.status(400).json({ message: 'Keputusan harus approve atau reject.' });
-  let status = 'Ditolak';
-  if (decision === 'approve') {
-    if (row.status === 'Menunggu verifikasi') status = row.jenis_pengajuan;
-    else {
-      const settings = await loadShopSettings();
-      status = row.jam_masuk && jakartaClock(new Date(row.jam_masuk)) > String(settings.jam_masuk).slice(0, 5) ? 'Terlambat' : 'Hadir';
+  try {
+    const { data: row, error: readError } = await adminDb.from('absensi').select('*').eq('id', req.params.id).single();
+    if (readError) {
+      logAttendanceError('PATCH /api/owner/attendance/:id/review (read)', readError);
+      return fail(res, readError);
     }
+    const decision = req.body?.decision;
+    if (!['approve','reject'].includes(decision)) return res.status(400).json({ message: 'Keputusan harus approve atau reject.' });
+    let status = 'Ditolak';
+    if (decision === 'approve') {
+      if (row.status === 'Menunggu verifikasi') status = row.jenis_pengajuan;
+      else {
+        const settings = await loadShopSettings();
+        status = row.jam_masuk && jakartaClock(new Date(row.jam_masuk)) > String(settings.jam_masuk).slice(0, 5) ? 'Terlambat' : 'Hadir';
+      }
+    }
+    if (!attendanceStatuses.includes(status)) return res.status(400).json({ message: 'Pengajuan ini tidak dapat disetujui tanpa status yang valid.' });
+    const { data, error } = await adminDb.from('absensi').update({ status, diverifikasi_oleh: req.user.id }).eq('id', row.id).select().single();
+    if (error) {
+      logAttendanceError('PATCH /api/owner/attendance/:id/review (update)', error);
+      return fail(res, error);
+    }
+    res.json((await signAttendancePhotos([data]))[0]);
+  } catch (error) {
+    logAttendanceError('PATCH /api/owner/attendance/:id/review', error);
+    return fail(res, error);
   }
-  if (!attendanceStatuses.includes(status)) return res.status(400).json({ message: 'Pengajuan ini tidak dapat disetujui tanpa status yang valid.' });
-  const { data, error } = await adminDb.from('absensi').update({ status, diverifikasi_oleh: req.user.id }).eq('id', row.id).select().single();
-  if (error) return fail(res, error);
-  res.json((await signAttendancePhotos([data]))[0]);
 }));
 app.post('/api/owner/attendance/manual', requireAuth, requireOwner, asyncRoute(async (req, res) => {
   const body = req.body || {};
