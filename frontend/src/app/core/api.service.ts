@@ -39,6 +39,7 @@ export class ApiService {
   updateExpense(id: string, data: any) { return this.http.patch<any>(`${this.base}/owner/expenses/${id}`, data); }
   deleteExpense(id: string) { return this.http.delete<any>(`${this.base}/owner/expenses/${id}`); }
   employees() { return this.http.get<any[]>(`${this.base}/owner/employees`); }
+  employeeAttendanceCount(id: string) { return this.http.get<{ count: number }>(`${this.base}/owner/employees/${id}/attendance-count`); }
   createEmployee(data: any) { return this.http.post<any>(`${this.base}/owner/employees`, data); }
   updateEmployee(id: string, data: any) { return this.http.patch<any>(`${this.base}/owner/employees/${id}`, data); }
   deleteEmployee(id: string) { return this.http.delete<any>(`${this.base}/owner/employees/${id}`); }
@@ -46,6 +47,7 @@ export class ApiService {
   reviewAttendance(id: string, decision: 'approve' | 'reject') { return this.http.patch<any>(`${this.base}/owner/attendance/${id}/review`, { decision }); }
   addManualAttendance(data: any) { return this.http.post<any>(`${this.base}/owner/attendance/manual`, data); }
   updateAttendance(id: string, data: any) { return this.http.patch<any>(`${this.base}/owner/attendance/${id}`, data); }
+  deleteAttendance(id: string) { return this.http.delete<{ deleted: boolean }>(`${this.base}/owner/attendance/${id}`); }
   shopSettings() { return this.http.get<any>(`${this.base}/owner/settings`); }
   updateShopSettings(data: any) { return this.http.patch<any>(`${this.base}/owner/settings`, data); }
 }

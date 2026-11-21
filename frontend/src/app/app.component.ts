@@ -264,7 +264,27 @@ export class AppComponent implements OnInit, AfterViewInit {
   cancelEmployeeEdit() { this.editingEmployeeId = null; this.employeeDraft = { nama: '', jabatan: '', no_hp: '', pin: '' }; }
   deactivateEmployee(employee: any) {
     if (!window.confirm(`Nonaktifkan akun absensi ${employee.nama}?`)) return;
-    this.api.deleteEmployee(employee.id).subscribe({ next: () => { this.loadEmployees(); this.notify('Akun karyawan dinonaktifkan.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Akun karyawan gagal dinonaktifkan.', true) });
+    this.api.updateEmployee(employee.id, { aktif: false }).subscribe({ next: () => { this.loadEmployees(); this.notify('Akun karyawan dinonaktifkan.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Akun karyawan gagal dinonaktifkan.', true) });
+  }
+  deleteEmployee(employee: any) {
+    if (this.role !== 'owner') return;
+    this.api.employeeAttendanceCount(employee.id).subscribe({
+      next: result => {
+        const count = Number(result?.count || 0);
+        const message = `Hapus karyawan ${employee.nama}?\n\nJumlah catatan absensi: ${count}. Penghapusan karyawan juga menghapus seluruh catatan absensi miliknya.`;
+        if (!window.confirm(message)) return;
+        this.api.deleteEmployee(employee.id).subscribe({
+          next: result => {
+            this.employeeRows = this.employeeRows.filter(row => row.id !== employee.id);
+            if (this.editingEmployeeId === employee.id) this.cancelEmployeeEdit();
+            this.loadAttendance();
+            this.notify(`Karyawan dihapus; ${result.attendanceDeleted || 0} catatan absensi ikut dihapus.`);
+          },
+          error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Karyawan gagal dihapus.', true)
+        });
+      },
+      error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Jumlah catatan absensi gagal dimuat; karyawan tidak dihapus.', true)
+    });
   }
   loadAttendance() {
     if (this.role !== 'owner') return;
@@ -276,6 +296,18 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
   reviewAttendance(row: any, decision: 'approve' | 'reject') {
     this.api.reviewAttendance(row.id, decision).subscribe({ next: () => { this.loadAttendance(); this.notify(decision === 'approve' ? 'Pengajuan disetujui.' : 'Pengajuan ditolak.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Keputusan absensi gagal disimpan.', true) });
+  }
+  deleteAttendance(row: any) {
+    if (this.role !== 'owner') return;
+    const employeeName = row.karyawan?.nama || 'karyawan';
+    const date = String(row.tanggal || '');
+    const [year, month, day] = date.split('-');
+    const formattedDate = year && month && day ? `${day}/${month}/${year}` : date;
+    if (!window.confirm(`Hapus catatan absensi ${employeeName} tanggal ${formattedDate}?`)) return;
+    this.api.deleteAttendance(row.id).subscribe({
+      next: () => { this.loadAttendance(); this.notify(`Catatan absensi ${employeeName} tanggal ${formattedDate} dihapus.`); },
+      error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Catatan absensi gagal dihapus.', true)
+    });
   }
   saveManualAttendance() {
     this.api.addManualAttendance(this.manualAttendance).subscribe({ next: () => { this.loadAttendance(); this.notify('Absensi manual tersimpan.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Absensi manual gagal disimpan.', true) });

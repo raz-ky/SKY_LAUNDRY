@@ -342,6 +342,11 @@ app.get('/api/owner/employees', requireAuth, requireOwner, asyncRoute(async (_re
   if (error) return fail(res, error);
   res.json(data || []);
 }));
+app.get('/api/owner/employees/:id/attendance-count', requireAuth, requireOwner, asyncRoute(async (req, res) => {
+  const { count, error } = await adminDb.from('absensi').select('id', { count: 'exact', head: true }).eq('karyawan_id', req.params.id);
+  if (error) return fail(res, error);
+  res.json({ count: count || 0 });
+}));
 app.post('/api/owner/employees', requireAuth, requireOwner, asyncRoute(async (req, res) => {
   const body = req.body || {};
   const pin = String(body.pin || '');
@@ -366,9 +371,20 @@ app.patch('/api/owner/employees/:id', requireAuth, requireOwner, asyncRoute(asyn
   res.json(data);
 }));
 app.delete('/api/owner/employees/:id', requireAuth, requireOwner, asyncRoute(async (req, res) => {
-  const { error } = await adminDb.from('karyawan').update({ aktif: false }).eq('id', req.params.id);
+  const { data: employee, error: employeeReadError } = await adminDb.from('karyawan').select('id').eq('id', req.params.id).maybeSingle();
+  if (employeeReadError) return fail(res, employeeReadError);
+  if (!employee) return res.status(404).json({ message: 'Karyawan tidak ditemukan.' });
+  const { data: attendanceRows, error: attendanceReadError } = await adminDb.from('absensi').select('foto_masuk_url,foto_pulang_url,bukti_pengajuan_url').eq('karyawan_id', req.params.id);
+  if (attendanceReadError) return fail(res, attendanceReadError);
+  const paths = [...new Set((attendanceRows || []).flatMap(row => [row.foto_masuk_url, row.foto_pulang_url, row.bukti_pengajuan_url]).filter(Boolean))];
+  if (paths.length) {
+    const { error: storageError } = await adminDb.storage.from('attendance-private').remove(paths);
+    if (storageError) return fail(res, storageError);
+  }
+  const { data, error } = await adminDb.from('karyawan').delete().eq('id', req.params.id).select('id').maybeSingle();
   if (error) return fail(res, error);
-  res.json({ deactivated: true });
+  if (!data) return res.status(404).json({ message: 'Karyawan tidak ditemukan.' });
+  res.json({ deleted: true, attendanceDeleted: (attendanceRows || []).length });
 }));
 
 app.get('/api/owner/settings', requireAuth, requireOwner, asyncRoute(async (_req, res) => res.json(await loadShopSettings())));
@@ -556,6 +572,20 @@ app.patch('/api/owner/attendance/:id', requireAuth, requireOwner, asyncRoute(asy
   const { data, error } = await adminDb.from('absensi').update(patch).eq('id', req.params.id).select().single();
   if (error) return fail(res, error);
   res.json(data);
+}));
+app.delete('/api/owner/attendance/:id', requireAuth, requireOwner, asyncRoute(async (req, res) => {
+  const { data: row, error: readError } = await adminDb.from('absensi').select('id,foto_masuk_url,foto_pulang_url,bukti_pengajuan_url').eq('id', req.params.id).maybeSingle();
+  if (readError) return fail(res, readError);
+  if (!row) return res.status(404).json({ message: 'Catatan absensi tidak ditemukan.' });
+  const paths = [...new Set([row.foto_masuk_url, row.foto_pulang_url, row.bukti_pengajuan_url].filter(Boolean))];
+  if (paths.length) {
+    const { error: storageError } = await adminDb.storage.from('attendance-private').remove(paths);
+    if (storageError) return fail(res, storageError);
+  }
+  const { data, error } = await adminDb.from('absensi').delete().eq('id', row.id).select('id').maybeSingle();
+  if (error) return fail(res, error);
+  if (!data) return res.status(404).json({ message: 'Catatan absensi tidak ditemukan.' });
+  res.json({ deleted: true });
 }));
 app.post('/api/maintenance/attendance', asyncRoute(async (req, res) => {
   if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return res.status(401).json({ message: 'Unauthorized' });
