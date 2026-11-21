@@ -30,6 +30,25 @@ const serviceIcons = new Set([
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'Sky Laundry API' }));
 
+app.get('/api/maintenance/supabase', asyncRoute(async (req, res) => {
+  if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) {
+    return res.status(401).json({ message: 'Unauthorized' });
+  }
+
+  const { error } = await authClient
+    .from('services')
+    .select('id')
+    .eq('is_active', true)
+    .limit(1);
+
+  if (error) {
+    console.error('Supabase maintenance ping failed:', error.message);
+    return res.status(503).json({ message: 'Supabase maintenance check failed.' });
+  }
+
+  res.json({ status: 'ok', checked_at: new Date().toISOString() });
+}));
+
 app.post('/api/auth/login', asyncRoute(async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) return res.status(400).json({ message: 'Email dan password wajib diisi.' });
