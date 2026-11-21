@@ -16,6 +16,7 @@ Run these migrations in the Supabase SQL Editor in this order:
 2. `supabase/migrations/20261102_add_service_icon.sql` if it has not been applied.
 3. `supabase/migrations/20261121_owner_finance_attendance.sql`.
 4. `supabase/migrations/20261122_order_payment_status.sql` to add the separate payment state.
+5. `supabase/migrations/20261123_financial_controls.sql` to add financial audit, approval, payment method, discount, deposit, and sequential invoice support. This migration also installs the transactional order creation function used by the API.
 
 Set `OWNER_EMAIL`, `OWNER_PASSWORD`, `OWNER_NAME`, and the existing `ADMIN_EMAIL` in `backend/.env`, then run `npm run seed-roles` from `backend`. The script creates the owner if needed and ensures the existing account has role `admin`; rerunning it does not reset an existing owner's password. Change the temporary password in Supabase Dashboard → Authentication → Users after first login. Never commit `.env` or expose the Supabase service-role key in the frontend.
 
