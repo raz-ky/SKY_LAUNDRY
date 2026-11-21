@@ -804,3 +804,26 @@ html[data-theme="dark"] .landing .process-step>i{color:#f4d786}
 @media(prefers-reduced-motion:reduce){.landing .process-step,.landing .process-step>i{animation:none!important;will-change:auto}.landing .process-step,.landing .process-step:hover,.landing .process-step>span,.landing .process-step>i,.landing .process-step h3,.landing .process-step p{transform:none!important;translate:none!important;rotate:none!important}}
 
 .brand-icon.logo-image{overflow:hidden;background:#fff;box-shadow:0 7px 17px #0066ff30}.brand-icon.logo-image img{display:block;width:100%;height:100%;object-fit:contain;border-radius:inherit}.admin-brand .brand-icon.logo-image{box-shadow:none}
+
+/* Mobile admin sizing and readable login fields in dark mode. */
+app-root,app-admin-dashboard{display:block;width:100%;min-width:0}
+@media(max-width:760px){
+  html,body{width:100%;max-width:100%}
+  .admin-layout,.admin-main{width:100%;max-width:100%;min-width:0}
+  .admin-content{width:100%;max-width:100%;margin:0}
+}
+html[data-theme="dark"] .login-card input{
+  background:#10192c;
+  border-color:#34425a;
+  color:var(--ink);
+  -webkit-text-fill-color:var(--ink);
+  color-scheme:dark;
+}
+html[data-theme="dark"] .login-card input::placeholder{color:#93a2bd;opacity:1}
+html[data-theme="dark"] .login-card input:-webkit-autofill,
+html[data-theme="dark"] .login-card input:-webkit-autofill:hover,
+html[data-theme="dark"] .login-card input:-webkit-autofill:focus{
+  -webkit-text-fill-color:var(--ink);
+  box-shadow:0 0 0 1000px #10192c inset;
+  caret-color:var(--ink);
+}
