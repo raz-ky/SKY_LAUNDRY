@@ -30,6 +30,7 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
+          "options": { "proxyConfig": "proxy.conf.json" },
           "configurations": { "production": { "buildTarget": "skylaundry:build:production" }, "development": { "buildTarget": "skylaundry:build:development" } },
           "defaultConfiguration": "development"
         }
