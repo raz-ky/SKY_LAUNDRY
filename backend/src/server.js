@@ -463,18 +463,51 @@ app.post('/api/attendance/request', requireEmployee, asyncRoute(async (req, res)
 app.get('/api/owner/attendance', requireAuth, requireOwner, asyncRoute(async (req, res) => {
   const date = String(req.query.date || jakartaDate()), month = String(req.query.month || date.slice(0, 7));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Tanggal absensi tidak valid.' });
-  const start = `${month}-01`, end = nextJakartaDate(start);
+  // `tanggal` is a PostgreSQL DATE (local calendar day), not a timestamp.
+  // Use calendar date bounds so UTC conversion cannot move an attendance row
+  // into an adjacent month. The upper bound is inclusive and date-only.
+  const start = `${month}-01`;
+  const endExclusive = nextJakartaDate(start);
+  const endInclusive = new Date(`${endExclusive}T00:00:00Z`);
+  endInclusive.setUTCDate(endInclusive.getUTCDate() - 1);
+  const end = endInclusive.toISOString().slice(0, 10);
   const [{ data: daily, error: dailyError }, { data: monthly, error: monthError }, { data: employees, error: employeeError }] = await Promise.all([
     adminDb.from('absensi').select('*,karyawan(nama,jabatan,no_hp)').eq('tanggal', date).order('created_at'),
-    adminDb.from('absensi').select('karyawan_id,status').gte('tanggal', start).lt('tanggal', end),
+    adminDb.from('absensi').select('karyawan_id,status,tanggal').gte('tanggal', start).lte('tanggal', end),
     adminDb.from('karyawan').select('id,nama,jabatan,aktif').eq('aktif', true).order('nama')
   ]);
-  if (dailyError) return fail(res, dailyError);
-  if (monthError) return fail(res, monthError);
-  if (employeeError) return fail(res, employeeError);
+  if (dailyError) {
+    console.error('[owner attendance] Daily query failed:', { table: 'absensi', date, error: dailyError });
+    return fail(res, dailyError);
+  }
+  if (monthError) {
+    console.error('[owner attendance] Monthly query failed:', { table: 'absensi', month, dateField: 'tanggal', startInclusive: start, endInclusive: end, error: monthError });
+    return fail(res, monthError);
+  }
+  if (employeeError) {
+    console.error('[owner attendance] Employee query failed:', { table: 'karyawan', activeOnly: true, error: employeeError });
+    return fail(res, employeeError);
+  }
+  if (!monthly?.length && daily?.length) {
+    console.error('[owner attendance] Monthly query returned no rows while daily query found attendance:', {
+      table: 'absensi', month, dateField: 'tanggal', startInclusive: start, endInclusive: end,
+      dailyRows: daily.map(row => ({ id: row.id, karyawan_id: row.karyawan_id, tanggal: row.tanggal, status: row.status }))
+    });
+  }
+  const rowsByEmployee = new Map();
+  for (const row of monthly || []) {
+    const employeeId = String(row.karyawan_id);
+    const counts = rowsByEmployee.get(employeeId) || { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 };
+    const status = String(row.status || '').trim().toLocaleLowerCase('id-ID');
+    if (status === 'hadir') counts.Hadir++;
+    else if (status === 'terlambat') counts.Terlambat++;
+    else if (status === 'izin') counts.Izin++;
+    else if (status === 'sakit') counts.Sakit++;
+    else if (status === 'alpa') counts.Alpa++;
+    rowsByEmployee.set(employeeId, counts);
+  }
   const summary = (employees || []).map(employee => {
-    const rows = (monthly || []).filter(row => row.karyawan_id === employee.id);
-    return { ...employee, Hadir: rows.filter(row => row.status === 'Hadir').length, Terlambat: rows.filter(row => row.status === 'Terlambat').length, Izin: rows.filter(row => row.status === 'Izin').length, Sakit: rows.filter(row => row.status === 'Sakit').length, Alpa: rows.filter(row => row.status === 'Alpa').length };
+    return { ...employee, ...(rowsByEmployee.get(String(employee.id)) || { Hadir: 0, Terlambat: 0, Izin: 0, Sakit: 0, Alpa: 0 }) };
   });
   res.json({ daily: await signAttendancePhotos(daily), monthly: summary });
 }));
