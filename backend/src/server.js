@@ -84,6 +84,13 @@ const fail = (res, error) => {
   }
   return res.status(500).json({ message: 'Permintaan database gagal. Periksa konfigurasi dan log backend.' });
 };
+const logAttendanceError = (endpoint, error) => console.error(`[${endpoint}] Permintaan Supabase gagal:`, {
+  code: error?.code,
+  message: error?.message || String(error),
+  details: error?.details,
+  hint: error?.hint,
+  cause: error?.cause
+});
 const serviceIcons = new Set([
   'fa-shirt', 'fa-jug-detergent', 'fa-box', 'fa-stopwatch',
   'fa-basket-shopping', 'fa-soap', 'fa-water', 'fa-sparkles'
@@ -390,9 +397,17 @@ app.post('/api/attendance/login', asyncRoute(async (req, res) => {
   res.json({ token: createEmployeeToken(employee), employee: { id: employee.id, nama: employee.nama, jabatan: employee.jabatan } });
 }));
 app.get('/api/attendance/today', requireEmployee, asyncRoute(async (req, res) => {
-  const { data, error } = await adminDb.from('absensi').select('*').eq('karyawan_id', req.employee.id).eq('tanggal', jakartaDate()).maybeSingle();
-  if (error) return fail(res, error);
-  res.json(data || null);
+  try {
+    const { data, error } = await adminDb.from('absensi').select('*').eq('karyawan_id', req.employee.id).eq('tanggal', jakartaDate()).maybeSingle();
+    if (error) {
+      logAttendanceError('GET /api/attendance/today', error);
+      return fail(res, error);
+    }
+    return res.status(200).json(data || null);
+  } catch (error) {
+    logAttendanceError('GET /api/attendance/today', error);
+    return fail(res, error);
+  }
 }));
 const checkAttendanceEvent = async (req, slot) => {
   const date = jakartaDate(), now = new Date(), photoField = slot === 'masuk' ? 'foto_masuk_url' : 'foto_pulang_url';
@@ -407,11 +422,19 @@ const checkAttendanceEvent = async (req, slot) => {
   return { date, now: now.toISOString(), photoField, photo, latitude: hasLocation ? latitude : null, longitude: hasLocation ? longitude : null, status: failed ? 'Perlu ditinjau' : slot === 'masuk' && current > String(settings.jam_masuk).slice(0, 5) ? 'Terlambat' : 'Hadir', message: photo.error || (!hasLocation ? 'Lokasi GPS tidak tersedia.' : distance > Number(settings.radius_meter) ? 'Lokasi berada di luar radius toko.' : !inWindow ? 'Waktu absen di luar jendela yang diizinkan.' : '') };
 };
 app.post('/api/attendance/clock-in', requireEmployee, asyncRoute(async (req, res) => {
-  const result = await checkAttendanceEvent(req, 'masuk');
-  const { data, error } = await adminDb.from('absensi').insert({ karyawan_id: req.employee.id, tanggal: result.date, jam_masuk: result.now, [result.photoField]: result.photo.path, latitude: result.latitude, longitude: result.longitude, status: result.status, keterangan: result.message }).select().single();
-  if (error?.code === '23505') return res.status(409).json({ message: 'Absen masuk hari ini sudah tercatat.' });
-  if (error) return fail(res, error);
-  res.status(201).json({ ...data, verification_message: result.message });
+  try {
+    const result = await checkAttendanceEvent(req, 'masuk');
+    const { data, error } = await adminDb.from('absensi').insert({ karyawan_id: req.employee.id, tanggal: result.date, jam_masuk: result.now, [result.photoField]: result.photo.path, latitude: result.latitude, longitude: result.longitude, status: result.status, keterangan: result.message }).select().single();
+    if (error?.code === '23505') return res.status(409).json({ message: 'Absen masuk hari ini sudah tercatat.' });
+    if (error) {
+      logAttendanceError('POST /api/attendance/clock-in', error);
+      return fail(res, error);
+    }
+    return res.status(201).json({ ...data, verification_message: result.message });
+  } catch (error) {
+    logAttendanceError('POST /api/attendance/clock-in', error);
+    return fail(res, error);
+  }
 }));
 app.post('/api/attendance/clock-out', requireEmployee, asyncRoute(async (req, res) => {
   const date = jakartaDate();

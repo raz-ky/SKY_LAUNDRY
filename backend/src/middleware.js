@@ -25,8 +25,16 @@ export async function requireEmployee(req, res, next) {
   let claims;
   try { claims = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return res.status(401).json({ message: 'Sesi absensi tidak valid.' }); }
   if (!claims.sub || claims.exp <= Math.floor(Date.now() / 1000)) return res.status(401).json({ message: 'Sesi absensi kedaluwarsa.' });
-  const { data, error } = await adminDb.from('employees').select('id,nama,jabatan,aktif').eq('id', claims.sub).maybeSingle();
-  if (error) return res.status(503).json({ message: 'Data karyawan tidak dapat diperiksa.' });
+  const { data, error } = await adminDb.from('karyawan').select('id,nama,jabatan,aktif').eq('id', claims.sub).maybeSingle();
+  if (error) {
+    console.error('[attendance auth] Gagal memeriksa karyawan di tabel karyawan:', {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint
+    });
+    return res.status(503).json({ message: 'Data karyawan tidak dapat diperiksa.' });
+  }
   if (!data?.aktif) return res.status(401).json({ message: 'Akun karyawan tidak aktif.' });
   req.employee = data;
   next();
