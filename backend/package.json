@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "node --watch src/server.js", "start": "node src/server.js", "create-admin": "node scripts/create-admin.js" },
+  "scripts": { "dev": "node --watch src/server.js", "start": "node src/server.js", "create-admin": "node scripts/create-admin.js", "seed-roles": "node scripts/seed-roles.js" },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
     "cors": "^2.8.5",

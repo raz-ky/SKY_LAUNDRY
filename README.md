@@ -1,10 +1,25 @@
-# SKY_LAUNDRY
+﻿# SKY_LAUNDRY
 
 ## Supabase Free activity check
 
 Vercel runs `/api/maintenance/supabase` once per day. The endpoint checks Supabase by reading one active service row and only accepts requests with the Vercel Cron authorization token.
 
-In Vercel Project Settings → Environment Variables, set `CRON_SECRET` for **Production** to a long random value. Keep the same value in the backend environment. The Supabase connection variables (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`) must also be set.
+In Vercel Project Settings â†’ Environment Variables, set `CRON_SECRET` for **Production** to a long random value. Keep the same value in the backend environment. The Supabase connection variables (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`) must also be set.
 
 After deployment, check the Vercel Cron Jobs page for successful daily runs. Supabase says recurring API activity can help prevent inactivity pauses, but it does not guarantee a Free project will stay active; upgrading to a paid plan is the only guaranteed way to prevent automatic inactivity pauses. If Supabase has already paused the project, resume it in the Supabase Dashboard first.
+
+## Owner, finance, and employee attendance
+
+Run these migrations in the Supabase SQL Editor in this order:
+
+1. `supabase/schema.sql` only if the original application schema has not been installed.
+2. `supabase/migrations/20261102_add_service_icon.sql` if it has not been applied.
+3. `supabase/migrations/20261121_owner_finance_attendance.sql`.
+4. `supabase/migrations/20261122_order_payment_status.sql` to add the separate payment state.
+
+Set `OWNER_EMAIL`, `OWNER_PASSWORD`, `OWNER_NAME`, and the existing `ADMIN_EMAIL` in `backend/.env`, then run `npm run seed-roles` from `backend`. The script creates the owner if needed and ensures the existing account has role `admin`; rerunning it does not reset an existing owner's password. Change the temporary password in Supabase Dashboard → Authentication → Users after first login. Never commit `.env` or expose the Supabase service-role key in the frontend.
+
+For Vercel, add `ATTENDANCE_TOKEN_SECRET` as a long random secret to the backend service environment, alongside the Supabase keys and `CRON_SECRET`. The attendance cron runs daily at 17:10 WIB and marks active employees without an attendance or leave request as Alpa. Employee PINs are stored as salted scrypt hashes; attendance sessions expire after 12 hours.
+
+Owner-only routes are enforced in Express and Supabase RLS. Admin accounts can manage orders, customers, and services, but cannot access finance, employees, attendance, or attendance settings through the API. Employee attendance uses the separate `/api/attendance/*` API and requires HTTPS for camera/GPS access.
 

@@ -882,3 +882,41 @@ html[data-theme="dark"] .printer-connection-status.connected{color:#72d4ae}
   .receipt-confirmation .modal-actions{display:grid;grid-template-columns:minmax(0,1fr)}
   .receipt-confirmation .modal-actions .btn{width:100%}
 }
+
+.footer-access{display:flex;gap:16px;flex-wrap:wrap}
+.owner-filter,.owner-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;align-items:end;padding:20px;margin-bottom:16px}
+.owner-form{padding:0;margin:0}
+.owner-form label,.owner-filter label{display:grid;gap:7px;color:var(--muted);font-size:11px;font-weight:700}
+.owner-form input,.owner-form select,.owner-filter input,.owner-filter select,.attendance-request input,.attendance-request select,.attendance-request textarea{width:100%;min-width:0;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink);font:inherit}
+.owner-table{margin-top:16px}
+.payment-pill{display:inline-flex;align-items:center;white-space:nowrap;padding:5px 9px;border-radius:999px;background:#fff1d4;color:#8a5b00;font-size:10px;font-weight:800}
+.payment-pill.paid{background:#dcf7ea;color:#126b43}
+.payment-action-btn{padding:7px 9px;border:0;border-radius:8px;background:#e8f1ff;color:#1457a6;font-size:10px;font-weight:800;white-space:nowrap;cursor:pointer}
+.payment-action-btn:disabled{opacity:.55;cursor:wait}
+html[data-theme="dark"] .payment-pill{background:#493a1e;color:#ffdc8a}
+html[data-theme="dark"] .payment-pill.paid{background:#173c31;color:#9ee0c6}
+html[data-theme="dark"] .payment-action-btn{background:#193052;color:#a9cbff}
+.finance-stats{margin:14px 0}
+.attendance-review-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,auto) auto;gap:14px;align-items:center;padding:15px 0;border-top:1px solid var(--line)}
+.attendance-review-row>div:first-child{display:grid;gap:5px;min-width:0;font-size:12px}
+.attendance-review-row span{color:var(--muted);overflow-wrap:anywhere}
+.attendance-evidence,.attendance-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.attendance-page{min-height:100vh;padding:20px; background:var(--bg);color:var(--ink)}
+.attendance-header{max-width:850px;margin:0 auto 24px;display:flex;align-items:center;justify-content:space-between}
+.attendance-login{width:min(440px,100%);margin:10vh auto;padding:28px;display:grid;gap:14px}
+.attendance-login h1,.attendance-welcome h1{margin:0;font-size:28px}
+.attendance-login p,.attendance-welcome p,.attendance-camera p,.attendance-request p{color:var(--muted);font-size:13px;line-height:1.6}
+.attendance-login label{display:grid;gap:7px;font-size:12px;font-weight:700}
+.attendance-login input{padding:13px;border:1px solid var(--line);border-radius:10px;background:var(--white);color:var(--ink)}
+.attendance-workspace{width:min(850px,100%);margin:0 auto;display:grid;gap:16px}
+.attendance-welcome{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.attendance-today{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:20px}
+.attendance-today>div{display:grid;gap:7px}.attendance-today small{color:var(--muted)}.attendance-today strong{font-size:18px}
+.attendance-camera,.attendance-request{display:grid;gap:13px;padding:20px}
+.attendance-camera h2,.attendance-request h2{margin:0;font-size:18px}
+.attendance-camera video,.attendance-selfie-preview{display:block;width:min(360px,100%);aspect-ratio:4/3;object-fit:cover;border-radius:14px;background:#101827}
+.attendance-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.attendance-success,.attendance-error{margin:0;padding:13px 15px;border-radius:10px;font-size:13px}
+.attendance-success{background:#e7f7ef;color:#13704c}.attendance-error{background:#fff0ed;color:#a23e2d}
+html[data-theme="dark"] .attendance-success{background:#123d32;color:#9ee0c6}html[data-theme="dark"] .attendance-error{background:#472b2a;color:#ffc2b5}
+@media(max-width:760px){.footer-access{display:grid;gap:8px}.owner-filter,.owner-form{grid-template-columns:minmax(0,1fr)}.attendance-review-row{grid-template-columns:minmax(0,1fr)}.attendance-today{grid-template-columns:repeat(3,minmax(0,1fr));padding:15px}.attendance-today strong{font-size:15px}.attendance-welcome{align-items:flex-start}.attendance-action-grid{grid-template-columns:minmax(0,1fr)}.attendance-page{padding:14px}.attendance-login{padding:22px}}

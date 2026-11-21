@@ -29,6 +29,10 @@
     {
       "path": "/api/maintenance/supabase",
       "schedule": "17 3 * * *"
+    },
+    {
+      "path": "/api/maintenance/attendance",
+      "schedule": "10 10 * * *"
     }
   ]
 }
