@@ -79,6 +79,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   serviceBusy = false;
   printerBusy = false;
   printerStatus: PrinterConnectionStatus = { connected: false, name: null };
+  printerMessage = '';
   newlyCreatedOrder: Order | null = null;
   showReceiptConfirmation = false;
   showOrderModal = false;
@@ -105,6 +106,9 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.theme = saved === 'dark' ? 'dark' : 'light';
     this.applyTheme();
     this.printer.status$.subscribe(status => this.printerStatus = status);
+    void this.printer.reconnect().catch(error => {
+      this.printerMessage = error instanceof Error ? error.message : 'Printer yang diizinkan tidak dapat disambungkan kembali.';
+    });
     this.loadServices();
   }
   ngAfterViewInit() {
@@ -205,7 +209,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
   clearDateRange() { this.filterDate = ''; this.applyFilter(); }
   changeTab(tab: string) {
-    const adminTabs = ['overview', 'orders', 'customers', 'services'];
+    const adminTabs = ['overview', 'orders', 'customers', 'services', 'settings'];
     const ownerTabs = [...adminTabs, 'reports', 'finance', 'attendance', 'employees', 'settings'];
     if (!(this.role === 'owner' ? ownerTabs : adminTabs).includes(tab)) {
       this.tab = 'overview';
@@ -338,22 +342,25 @@ export class AppComponent implements OnInit, AfterViewInit {
   async connectPrinter() {
     if (this.printerBusy) return;
     this.printerBusy = true;
+    this.printerMessage = '';
     try {
       const status = await this.printer.connect();
       this.notify(`Printer terhubung: ${status.name || 'Printer Bluetooth'}.`);
     } catch (error) {
-      this.notify(error instanceof Error ? error.message : 'Gagal menghubungkan printer Bluetooth.', true);
+      this.printerMessage = error instanceof Error ? error.message : 'Gagal menghubungkan printer Bluetooth.';
+      this.notify(this.printerMessage, true);
     } finally {
       this.printerBusy = false;
     }
   }
   disconnectPrinter() {
     this.printer.disconnect();
+    this.printerMessage = '';
     this.notify('Printer diputuskan.');
   }
   async printOrderReceipt(order: Order): Promise<boolean> {
     if (!this.printer.isConnected()) {
-      this.notify('Hubungkan printer dulu di Pengaturan', true);
+      this.notify('Printer belum terhubung di perangkat ini. Hubungkan printer dulu di Pengaturan.', true);
       return false;
     }
     try {

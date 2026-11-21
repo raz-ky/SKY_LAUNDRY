@@ -869,6 +869,9 @@ app-home-page,app-login-page{display:block;width:100%;min-width:0}
 .printer-connection-status.connected>span{background:#19aa79;box-shadow:0 0 0 4px #19aa791c}
 .printer-settings-actions{display:flex;flex-wrap:wrap;gap:9px}
 .printer-hint{display:block;margin-top:12px;color:var(--muted);font-size:10px;line-height:1.6}
+.printer-error{color:var(--danger,#b42318)}
+.printer-row-status{display:inline-block;max-width:150px;vertical-align:middle;white-space:normal;text-align:left;color:var(--muted);font-size:10px;line-height:1.25}
+.printer-row-status.connected{color:#16804a}
 .receipt-confirmation{width:min(520px,100%);padding:28px;border:1px solid var(--line);border-radius:20px;background:var(--white);color:var(--ink);box-shadow:var(--shadow)}
 .receipt-confirmation>.printer-settings-icon{margin-bottom:17px}
 .receipt-confirmation h2{margin:10px 0;font-size:22px;letter-spacing:-.6px}

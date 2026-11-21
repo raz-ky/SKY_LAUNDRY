@@ -4,7 +4,8 @@ import EscPosEncoder from 'esc-pos-encoder';
 
 export const PRINTER_BLE_SERVICE_UUID = '000018f0-0000-1000-8000-00805f9a34fb';
 export const PRINTER_BLE_CHARACTERISTIC_UUID = '00002af1-0000-1000-8000-00805f9a34fb';
-export const RECEIPT_WIDTH_COLUMNS = 48;
+export const RECEIPT_PAPER_WIDTH_MM: 58 | 80 = 80;
+export const RECEIPT_WIDTH_COLUMNS = RECEIPT_PAPER_WIDTH_MM === 80 ? 48 : 32;
 export const PRINTER_WRITE_CHUNK_SIZE = 20;
 const PRINTER_DEVICE_STORAGE_KEY = 'sky_laundry_printer_device_id';
 const PRINTER_CHUNK_DELAY_MS = 25;
@@ -81,10 +82,11 @@ export class PrinterService {
       try {
         await this.attach(savedDevice);
         return this.status;
-      } catch {
+      } catch (error) {
         if (savedDevice.gatt?.connected) savedDevice.gatt.disconnect();
         this.device = null;
         this.characteristic = null;
+        throw this.connectionError(error);
       }
     }
 
@@ -115,12 +117,29 @@ export class PrinterService {
     }
   }
 
+  async reconnect(): Promise<PrinterConnectionStatus | null> {
+    const bluetooth = this.bluetoothApi();
+    const savedDevice = await this.findSavedDevice(bluetooth);
+    if (!savedDevice) return null;
+    try {
+      await this.attach(savedDevice);
+      return this.status;
+    } catch (error) {
+      if (savedDevice.gatt?.connected) savedDevice.gatt.disconnect();
+      this.device = null;
+      this.characteristic = null;
+      this.statusSubject.next({ connected: false, name: null });
+      throw this.connectionError(error);
+    }
+  }
+
   disconnect(): void {
     const device = this.device;
     this.characteristic = null;
     this.device = null;
     device?.removeEventListener('gattserverdisconnected', this.handleDisconnect);
     if (device?.gatt?.connected) device.gatt.disconnect();
+    try { localStorage.removeItem(PRINTER_DEVICE_STORAGE_KEY); } catch { /* Storage may be unavailable. */ }
     this.statusSubject.next({ connected: false, name: null });
   }
 
@@ -144,6 +163,9 @@ export class PrinterService {
     } catch (error) {
       if (this.device?.gatt?.connected === false) this.handleDisconnect();
       if (error instanceof Error && error.message.includes('terputus')) throw error;
+      if (error instanceof DOMException && ['NetworkError', 'NotSupportedError', 'SecurityError'].includes(error.name)) {
+        throw this.connectionError(error);
+      }
       throw new Error(`Gagal mencetak struk. Periksa koneksi dan kompatibilitas printer: ${this.errorMessage(error)}`);
     }
   }
@@ -151,7 +173,10 @@ export class PrinterService {
   private bluetoothApi(): PrinterBluetoothApi {
     const bluetooth = (navigator as Navigator & { bluetooth?: PrinterBluetoothApi }).bluetooth;
     if (!bluetooth) {
-      throw new Error('Web Bluetooth tidak tersedia. Gunakan Chrome atau Edge di perangkat yang mendukung BLE dan HTTPS.');
+      const mobileApple = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      throw new Error(mobileApple
+        ? 'Web Bluetooth tidak tersedia di browser iPhone/iPad ini. Gunakan perangkat kasir dengan Chrome atau Edge dan Bluetooth BLE.'
+        : 'Web Bluetooth tidak tersedia. Gunakan Chrome atau Edge pada halaman HTTPS di perangkat yang mendukung Bluetooth BLE.');
     }
     return bluetooth;
   }
@@ -163,11 +188,11 @@ export class PrinterService {
     } catch {
       return null;
     }
-    if (!savedId || !bluetooth.getDevices) return null;
+    if (!bluetooth.getDevices) return null;
 
     try {
       const devices = await bluetooth.getDevices();
-      return devices.find(device => device.id === savedId) ?? null;
+      return savedId ? devices.find(device => device.id === savedId) ?? null : null;
     } catch {
       return null;
     }
@@ -222,7 +247,7 @@ export class PrinterService {
       .bold(false)
       .line('Jl. Raya Rasau Jaya, Jl. Pendidikan,')
       .line('Kubu Raya, Kalimantan Barat')
-      .line('Jam operasional: Setiap hari 07.00-21.00 WIB')
+      .line('Jam operasional: Setiap hari 07.00–21.00 WIB')
       .line('-'.repeat(RECEIPT_WIDTH_COLUMNS))
       .align('left')
       .bold(true)
@@ -250,6 +275,11 @@ export class PrinterService {
 
   private connectionError(error: unknown): Error {
     const detail = this.errorMessage(error);
+    const name = error instanceof DOMException ? error.name : '';
+    if (name === 'NotFoundError') return new Error('Printer tidak dipilih. Nyalakan printer, dekatkan ke perangkat kasir, lalu pilih printer BLE.');
+    if (name === 'NetworkError') return new Error('Printer mati atau berada di luar jangkauan. Nyalakan printer dan dekatkan ke perangkat kasir.');
+    if (name === 'SecurityError') return new Error('Bluetooth diblokir browser. Buka aplikasi melalui HTTPS dan izinkan akses Bluetooth.');
+    if (name === 'NotSupportedError') return new Error('Printer tidak mendukung layanan Bluetooth LE/ESC-POS yang diperlukan.');
     if (/notfound|not supported|service/i.test(detail)) {
       return new Error(`Gagal menghubungkan printer. Pastikan UUID layanan dan karakteristik BLE sesuai printer. ${detail}`);
     }
