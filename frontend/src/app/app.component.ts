@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { AfterViewInit, Component, OnInit, inject } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from './core/api.service';
+import { PrinterConnectionStatus, PrinterService } from './core/printer.service';
 import { HomePageComponent } from './home/home-page.component';
 import { LoginPageComponent } from './login/login-page.component';
 import { AdminDashboardComponent } from './dashboard/admin-dashboard.component';
@@ -18,6 +19,7 @@ type ReportBucket = { key: string; label: string; fullLabel: string; orders: num
 })
 export class AppComponent implements OnInit, AfterViewInit {
   private api = inject(ApiService);
+  private printer = inject(PrinterService);
   view: 'landing' | 'login' | 'dashboard' = 'landing';
   today = new Date();
   tab = 'overview';
@@ -71,6 +73,10 @@ export class AppComponent implements OnInit, AfterViewInit {
   email = '';
   password = '';
   busy = false;
+  printerBusy = false;
+  printerStatus: PrinterConnectionStatus = { connected: false, name: null };
+  newlyCreatedOrder: Order | null = null;
+  showReceiptConfirmation = false;
   showOrderModal = false;
   newOrder = { customer_name:'', customer_phone:'', service_name:'Cuci Setrika', weight_kg:1, notes:'' };
   newService = { name:'', description:'', icon:'fa-shirt', price_per_kg:7000, estimated_hours:24 };
@@ -80,6 +86,7 @@ export class AppComponent implements OnInit, AfterViewInit {
     try { saved = localStorage.getItem('freshlaundy_theme'); } catch {}
     this.theme = saved === 'dark' ? 'dark' : 'light';
     this.applyTheme();
+    this.printer.status$.subscribe(status => this.printerStatus = status);
     this.loadServices();
   }
   ngAfterViewInit() {
@@ -181,9 +188,48 @@ export class AppComponent implements OnInit, AfterViewInit {
   createOrder() {
     this.busy=true;
     this.api.createOrder(this.newOrder).subscribe({
-      next: order => { this.orders.unshift(order); this.applyFilter(); this.showOrderModal=false; this.busy=false; this.newOrder={customer_name:'',customer_phone:'',service_name:'Cuci Setrika',weight_kg:1,notes:''}; this.loadDashboard(); this.notify('Pesanan berhasil dibuat.'); },
+      next: order => { this.orders.unshift(order); this.applyFilter(); this.showOrderModal=false; this.busy=false; this.newOrder={customer_name:'',customer_phone:'',service_name:'Cuci Setrika',weight_kg:1,notes:''}; this.newlyCreatedOrder=order; this.showReceiptConfirmation=true; this.loadDashboard(); this.notify('Pesanan berhasil dibuat.'); },
       error: e => { this.busy=false; this.notify(e.error?.message || 'Gagal membuat pesanan.', true); }
     });
+  }
+  async connectPrinter() {
+    if (this.printerBusy) return;
+    this.printerBusy = true;
+    try {
+      const status = await this.printer.connect();
+      this.notify(`Printer terhubung: ${status.name || 'Printer Bluetooth'}.`);
+    } catch (error) {
+      this.notify(error instanceof Error ? error.message : 'Gagal menghubungkan printer Bluetooth.', true);
+    } finally {
+      this.printerBusy = false;
+    }
+  }
+  disconnectPrinter() {
+    this.printer.disconnect();
+    this.notify('Printer diputuskan.');
+  }
+  async printOrderReceipt(order: Order): Promise<boolean> {
+    if (!this.printer.isConnected()) {
+      this.notify('Hubungkan printer dulu di Pengaturan', true);
+      return false;
+    }
+    try {
+      await this.printer.printReceipt(order);
+      this.notify(`Struk ${order.order_code} dikirim ke printer.`);
+      return true;
+    } catch (error) {
+      this.notify(error instanceof Error ? error.message : 'Gagal mencetak struk.', true);
+      return false;
+    }
+  }
+  async printNewlyCreatedReceipt() {
+    const order = this.newlyCreatedOrder;
+    if (order && await this.printOrderReceipt(order)) this.showReceiptConfirmation = false;
+  }
+  closeReceiptConfirmation() { this.showReceiptConfirmation = false; }
+  goToPrinterSettings() {
+    this.showReceiptConfirmation = false;
+    this.changeTab('settings');
   }
   updateStatus(order: Order, status: string) {
     this.api.updateStatus(order.id,status).subscribe({

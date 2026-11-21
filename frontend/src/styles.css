@@ -827,3 +827,58 @@ html[data-theme="dark"] .login-card input:-webkit-autofill:focus{
   box-shadow:0 0 0 1000px #10192c inset;
   caret-color:var(--ink);
 }
+
+/* Keep content grids inside the viewport on compact screens. */
+app-home-page,app-login-page{display:block;width:100%;min-width:0}
+@media(max-width:760px){
+  .landing,.login-page,.admin-layout{width:100%;min-width:0}
+  .service-grid,.stats-grid,.service-admin-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .process-inner,.tracking-card,.contact-panel,.service-form,.dashboard-grid{grid-template-columns:minmax(0,1fr)}
+  .admin-content>*{min-width:0}
+  .admin-heading>div,.admin-heading>.heading-actions{width:100%;min-width:0}
+  .admin-search{min-width:0}
+  .topbar-right{flex-shrink:0}
+  .chart-area,.report-chart{width:100%;max-width:100%;min-width:0}
+  .chart-note{flex-wrap:wrap;align-items:flex-start}
+  .report-chart-panel{min-width:0;overflow:hidden}
+  .table-scroll{max-width:100%;overscroll-behavior-x:contain}
+  .login-form-side{width:100%;min-width:0}
+}
+@media(max-width:420px){
+  .service-admin-grid{grid-template-columns:minmax(0,1fr)}
+  .admin-heading h1{overflow-wrap:anywhere}
+  .stat-foot{overflow-wrap:anywhere}
+  .report-chart-panel{padding:16px}
+  .chart-note{display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+  .date-range{box-sizing:border-box}
+}
+@media(max-width:360px){
+  .service-grid,.result-grid{grid-template-columns:minmax(0,1fr)}
+  .admin-content{padding-left:12px;padding-right:12px}
+  .admin-topbar{padding-left:10px;padding-right:10px}
+}
+
+.printer-settings-card{display:flex;align-items:flex-start;gap:16px;padding:22px;margin-bottom:15px}
+.printer-settings-icon{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;border-radius:13px;background:#def5fb;color:#0b91ca;font-size:18px}
+.printer-settings-copy{min-width:0;flex:1}
+.printer-settings-copy h3{margin:1px 0 7px;font-size:13px}
+.printer-settings-copy>p{margin:0 0 14px;color:var(--muted);font-size:11px;line-height:1.7}
+.printer-connection-status{display:flex;align-items:center;gap:8px;margin:0 0 15px;color:var(--muted);font-size:11px;font-weight:700;overflow-wrap:anywhere}
+.printer-connection-status>span{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#9aa6b6}
+.printer-connection-status.connected{color:#14815f}
+.printer-connection-status.connected>span{background:#19aa79;box-shadow:0 0 0 4px #19aa791c}
+.printer-settings-actions{display:flex;flex-wrap:wrap;gap:9px}
+.printer-hint{display:block;margin-top:12px;color:var(--muted);font-size:10px;line-height:1.6}
+.receipt-confirmation{width:min(520px,100%);padding:28px;border:1px solid var(--line);border-radius:20px;background:var(--white);color:var(--ink);box-shadow:var(--shadow)}
+.receipt-confirmation>.printer-settings-icon{margin-bottom:17px}
+.receipt-confirmation h2{margin:10px 0;font-size:22px;letter-spacing:-.6px}
+.receipt-confirmation p{margin:0;color:var(--muted);font-size:12px;line-height:1.8}
+.receipt-confirmation .modal-actions{flex-wrap:wrap;justify-content:flex-end}
+html[data-theme="dark"] .printer-settings-icon{background:#16294d;color:#75c9df}
+html[data-theme="dark"] .printer-connection-status.connected{color:#72d4ae}
+@media(max-width:760px){
+  .printer-settings-card{padding:17px;gap:13px}
+  .receipt-confirmation{padding:22px 18px calc(22px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0}
+  .receipt-confirmation .modal-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+  .receipt-confirmation .modal-actions .btn{width:100%}
+}
