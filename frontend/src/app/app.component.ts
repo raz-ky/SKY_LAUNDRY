@@ -1,0 +1,499 @@
+import { CommonModule } from '@angular/common';
+import { AfterViewInit, Component, OnInit, inject } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ApiService } from './core/api.service';
+import { HomePageComponent } from './home/home-page.component';
+import { LoginPageComponent } from './login/login-page.component';
+import { AdminDashboardComponent } from './dashboard/admin-dashboard.component';
+
+type ServiceItem = { id?: string; name: string; description: string; icon?: string; price_per_kg: number; estimated_hours?: number };
+type Order = { id: string; order_code: string; customer_name: string; customer_phone?: string; service_name: string; weight_kg: number; total_price: number; status: string; created_at: string; notes?: string };
+type ReportBucket = { key: string; label: string; fullLabel: string; orders: number; revenue: number; cancelled: number };
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [CommonModule, HomePageComponent, LoginPageComponent, AdminDashboardComponent],
+  templateUrl: './app.component.html'
+})
+export class AppComponent implements OnInit, AfterViewInit {
+  private api = inject(ApiService);
+  view: 'landing' | 'login' | 'dashboard' = 'landing';
+  today = new Date();
+  tab = 'overview';
+  mobileMenu = false;
+  toast = '';
+  toastError = false;
+  services: ServiceItem[] = [
+    {name:'Cuci Kering', description:'Cocok untuk pakaian sehari-hari.', icon:'fa-shirt', price_per_kg:7000},
+    {name:'Cuci Setrika', description:'Pakaian bersih dan rapi.', icon:'fa-jug-detergent', price_per_kg:10000},
+    {name:'Setrika Saja', description:'Untuk pakaian yang sudah dicuci.', icon:'fa-box', price_per_kg:5000},
+    {name:'Laundry Express', description:'Selesai dalam estimasi 3 jam.', icon:'fa-stopwatch', price_per_kg:15000}
+  ];
+  serviceIcons = [
+    { value: 'fa-shirt', label: 'Pakaian' },
+    { value: 'fa-jug-detergent', label: 'Mesin cuci' },
+    { value: 'fa-box', label: 'Setrika / kemasan' },
+    { value: 'fa-stopwatch', label: 'Express' },
+    { value: 'fa-basket-shopping', label: 'Keranjang' },
+    { value: 'fa-soap', label: 'Sabun' },
+    { value: 'fa-water', label: 'Air' },
+    { value: 'fa-sparkles', label: 'Bersih' }
+  ];
+  orders: Order[] = [];
+  customers: any[] = [];
+  report: any = {total_orders:0,processing_orders:0,completed_orders:0,revenue:0};
+  filteredOrders: Order[] = [];
+  orderFilter = 'Semua';
+  adminSearch = '';
+  filterDate = '';
+  editingOrder: Order | null = null;
+  editingService: ServiceItem | null = null;
+  reportMode: 'day' | 'week' | 'month' = 'day';
+  reportMetric: 'orders' | 'revenue' = 'orders';
+  reportSeries: ReportBucket[] = [];
+  yTicks: string[] = [];
+  chartMax = 1;
+  theme: 'light' | 'dark' = 'light';
+  dashBars: { key: string; label: string; value: number; pct: number; title: string }[] = [];
+  dashTicks: string[] = [];
+  dashTotal = 0;
+  private fmtWeekday = new Intl.DateTimeFormat('id-ID', { weekday: 'short' });
+  private fmtShortDay = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
+  private fmtFullDay = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  private fmtShortMonth = new Intl.DateTimeFormat('id-ID', { month: 'short' });
+  private fmtFullMonth = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric' });
+  private fmtDayEnd = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  private fmtCompact = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 });
+  trackCode = '';
+  trackResult: any = null;
+  trackError = '';
+  email = '';
+  password = '';
+  busy = false;
+  showOrderModal = false;
+  newOrder = { customer_name:'', customer_phone:'', service_name:'Cuci Setrika', weight_kg:1, notes:'' };
+  newService = { name:'', description:'', icon:'fa-shirt', price_per_kg:7000, estimated_hours:24 };
+
+  ngOnInit() {
+    let saved: string | null = null;
+    try { saved = localStorage.getItem('freshlaundy_theme'); } catch {}
+    this.theme = saved === 'dark' ? 'dark' : 'light';
+    this.applyTheme();
+    this.loadServices();
+  }
+  ngAfterViewInit() {
+    this.initLandingMotion();
+    window.requestAnimationFrame(() => this.playHeroVideo());
+  }
+  private playHeroVideo() {
+    const video = document.querySelector<HTMLVideoElement>('.hero-video');
+    if (!video) return;
+    video.muted = true;
+    video.defaultMuted = true;
+    video.volume = 0;
+    video.playsInline = true;
+    video.addEventListener('volumechange', () => {
+      if (!video.muted || video.volume > 0) {
+        video.muted = true;
+        video.volume = 0;
+      }
+    });
+    const start = () => {
+      video.muted = true;
+      video.volume = 0;
+      if (video.paused) void video.play().catch(() => {});
+    };
+    video.addEventListener('canplay', start, { once: true });
+    start();
+  }
+  private initLandingMotion() {
+    const elements = Array.from(document.querySelectorAll<HTMLElement>('.landing .reveal-on-scroll'));
+    if (!elements.length) return;
+    if (!('IntersectionObserver' in window)) {
+      elements.forEach(element => element.classList.add('is-visible'));
+      return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('is-visible');
+        observer.unobserve(entry.target);
+      }
+    }, { threshold: 0.12, rootMargin: '0px 0px -36px' });
+    elements.forEach(element => observer.observe(element));
+  }
+  loadServices() { this.api.services().subscribe({next: data => { if (data?.length) this.services = data; }}); }
+  serviceIcon(service: ServiceItem) { return this.serviceIcons.some(icon => icon.value === service.icon) ? service.icon! : 'fa-shirt'; }
+  notify(message: string, error = false) {
+    this.toast = message; this.toastError = error;
+    window.setTimeout(() => this.toast = '', 3200);
+  }
+  go(view: 'landing'|'login'|'dashboard') {
+    this.view = view;
+    this.mobileMenu = false;
+    if (view === 'dashboard') this.loadDashboard();
+    if (view === 'landing') window.setTimeout(() => { this.initLandingMotion(); this.playHeroVideo(); });
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+  login() {
+    if (!this.email || !this.password) return;
+    this.busy = true;
+    this.api.login(this.email, this.password).subscribe({
+      next: result => { localStorage.setItem('freshlaundy_token', result.access_token); this.password=''; this.busy=false; this.go('dashboard'); this.notify('Login berhasil.'); },
+      error: (e: HttpErrorResponse) => { this.busy=false; this.notify(e.error?.message || 'Gagal login. Periksa konfigurasi API.', true); }
+    });
+  }
+  logout() { localStorage.removeItem('freshlaundy_token'); this.go('landing'); this.notify('Anda telah keluar.'); }
+  loadDashboard() {
+    this.api.orders().subscribe({next: rows => { this.orders=rows; this.buildDashActivity(); this.applyFilter(); }, error: e => this.notify(e.error?.message || 'Tidak dapat memuat pesanan.', true)});
+    this.api.reports().subscribe({next: r => { this.report = r; this.buildReportSeries(); }, error: () => {}});
+    this.api.customers().subscribe({next: c => this.customers=c, error: () => {}});
+    this.api.adminServices().subscribe({next: s => { if(s?.length) this.services=s; }, error: () => {}});
+  }
+  applyFilter() {
+    const q=this.adminSearch.trim().toLowerCase();
+    const from = this.filterDate ? new Date(`${this.filterDate}T00:00:00`) : null;
+    const to = this.filterDate ? new Date(`${this.filterDate}T23:59:59.999`) : null;
+    this.filteredOrders=this.orders.filter(o => {
+      if (this.orderFilter !== 'Semua' && o.status !== this.orderFilter) return false;
+      if (q && !(o.order_code?.toLowerCase().includes(q) || o.customer_name?.toLowerCase().includes(q))) return false;
+      if (from || to) {
+        const d = new Date(o.created_at);
+        if (from && d.getTime() < from.getTime()) return false;
+        if (to && d.getTime() > to.getTime()) return false;
+      }
+      return true;
+    });
+  }
+  clearDateRange() { this.filterDate = ''; this.applyFilter(); }
+  changeTab(tab: string) {
+    this.tab=tab; this.mobileMenu=false; if(tab==='orders') this.loadDashboard();
+  }
+  trackOrder() {
+    if (!this.trackCode.trim()) return;
+    this.trackResult=null; this.trackError='';
+    this.api.track(this.trackCode.trim()).subscribe({
+      next: result => this.trackResult=result,
+      error: e => this.trackError=e.error?.message || 'Pesanan tidak ditemukan. Jalankan backend dan konfigurasi database.'
+    });
+  }
+  createOrder() {
+    this.busy=true;
+    this.api.createOrder(this.newOrder).subscribe({
+      next: order => { this.orders.unshift(order); this.applyFilter(); this.showOrderModal=false; this.busy=false; this.newOrder={customer_name:'',customer_phone:'',service_name:'Cuci Setrika',weight_kg:1,notes:''}; this.loadDashboard(); this.notify('Pesanan berhasil dibuat.'); },
+      error: e => { this.busy=false; this.notify(e.error?.message || 'Gagal membuat pesanan.', true); }
+    });
+  }
+  updateStatus(order: Order, status: string) {
+    this.api.updateStatus(order.id,status).subscribe({
+      next: updated => { Object.assign(order,updated); this.applyFilter(); this.notify('Status pesanan diperbarui.'); },
+      error: e => this.notify(e.error?.message || 'Gagal memperbarui status.', true)
+    });
+  }
+
+  /* ---------- Pesanan: edit & hapus ---------- */
+  openEditOrder(order: Order) {
+    this.editingOrder = { ...order, weight_kg: Number(order.weight_kg) };
+    this.showOrderModal = false;
+  }
+  saveEditOrder() {
+    const o = this.editingOrder;
+    if (!o) return;
+    if (!o.customer_name?.trim() || !o.service_name || !(Number(o.weight_kg) > 0)) {
+      this.notify('Nama, layanan, dan berat wajib valid.', true); return;
+    }
+    this.busy = true;
+    this.api.updateOrder(o.id, {
+      customer_name: o.customer_name.trim(),
+      customer_phone: o.customer_phone || '',
+      service_name: o.service_name,
+      weight_kg: Number(o.weight_kg),
+      notes: o.notes || ''
+    }).subscribe({
+      next: updated => {
+        this.orders = this.orders.map(x => x.id === updated.id ? updated : x);
+        this.applyFilter(); this.editingOrder = null; this.busy = false;
+        this.loadDashboard();
+        this.notify('Pesanan diperbarui.');
+      },
+      error: (e: HttpErrorResponse) => { this.busy = false; this.notify(e.error?.message || 'Gagal memperbarui pesanan.', true); }
+    });
+  }
+  deleteOrder(order: Order) {
+    const ok = window.confirm(`Hapus pesanan "${order.order_code}" milik ${order.customer_name}?\n\nData pesanan dihapus permanen dan tidak dapat dikembalikan.`);
+    if (!ok) return;
+    this.api.deleteOrder(order.id).subscribe({
+      next: () => {
+        this.orders = this.orders.filter(x => x.id !== order.id);
+        this.applyFilter(); this.loadDashboard();
+        this.notify('Pesanan dihapus.');
+      },
+      error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Gagal menghapus pesanan.', true)
+    });
+  }
+  addService() {
+    this.api.createService(this.newService).subscribe({
+      next: s => { this.services=[s,...this.services]; this.newService={name:'',description:'',icon:'fa-shirt',price_per_kg:7000,estimated_hours:24}; this.notify('Layanan berhasil ditambahkan.'); },
+      error: e => this.notify(e.error?.message || 'Gagal menambah layanan.', true)
+    });
+  }
+  /* ---------- Pelanggan: hapus data ---------- */
+  deleteCustomer(customer: any) {
+    const ok = window.confirm(`Hapus data pelanggan "${customer.customer_name}"?\n\nSeluruh riwayat pesanannya ikut dihapus permanen dan tidak dapat dikembalikan.`);
+    if (!ok) return;
+    this.api.deleteCustomer(customer.customer_name, customer.customer_phone || '').subscribe({
+      next: res => { this.notify(`${res.deleted} pesanan ${customer.customer_name} dihapus.`); this.loadDashboard(); },
+      error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Gagal menghapus pelanggan.', true)
+    });
+  }
+
+  /* ---------- Layanan: edit & hapus ---------- */
+  openEditService(service: ServiceItem) { this.editingService = { ...service }; }
+  saveEditService() {
+    const s = this.editingService;
+    if (!s || !s.id) return;
+    if (!s.name.trim() || !(Number(s.price_per_kg) >= 0)) { this.notify('Nama dan harga layanan wajib valid.', true); return; }
+    const originalName = this.services.find(x => x.id === s.id)?.name;
+    this.api.updateService(s.id, {
+      name: s.name.trim(),
+      description: s.description || '',
+      icon: this.serviceIcon(s),
+      price_per_kg: Number(s.price_per_kg),
+      estimated_hours: Number(s.estimated_hours) || 24
+    }).subscribe({
+      next: updated => {
+        this.services = this.services.map(x => x.id === updated.id ? updated : x);
+        if (originalName && this.newOrder.service_name === originalName) this.newOrder.service_name = updated.name;
+        this.editingService = null;
+        this.notify('Layanan diperbarui.');
+      },
+      error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Gagal memperbarui layanan.', true)
+    });
+  }
+  deleteService(service: ServiceItem) {
+    if (!service.id) return;
+    const ok = window.confirm(`Hapus layanan "${service.name}"?\n\nLayanan akan hilang dari katalog dan tidak dapat dipilih pada pesanan baru.`);
+    if (!ok) return;
+    this.api.deleteService(service.id).subscribe({
+      next: () => {
+        this.services = this.services.filter(x => x.id !== service.id);
+        if (this.newOrder.service_name === service.name && this.services.length) this.newOrder.service_name = this.services[0].name;
+        this.notify('Layanan dihapus.');
+      },
+      error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Gagal menghapus layanan.', true)
+    });
+  }
+
+  /* ---------- Laporan: grafik per hari/minggu/bulan ---------- */
+  setReportMode(mode: 'day' | 'week' | 'month') { this.reportMode = mode; this.buildReportSeries(); }
+  setReportMetric(metric: 'orders' | 'revenue') { this.reportMetric = metric; this.refreshChartScale(); }
+  private ymd(d: Date) {
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  }
+
+  private bucketKey(d: Date) {
+    if (this.reportMode === 'day') return `d${this.ymd(d)}`;
+    if (this.reportMode === 'week') {
+      const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7);
+      return `w${this.ymd(start)}`;
+    }
+    return `m${d.getFullYear()}-${d.getMonth() + 1}`;
+  }
+  buildReportSeries() {
+    const rows: { total_price: number; status: string; created_at: string }[] = Array.isArray(this.report?.rows) ? this.report.rows : [];
+    const now = new Date();
+    const buckets: ReportBucket[] = [];
+    if (this.reportMode === 'day') {
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        buckets.push({ key: `d${this.ymd(d)}`, label: this.fmtShortDay.format(d), fullLabel: this.fmtFullDay.format(d), orders: 0, revenue: 0, cancelled: 0 });
+      }
+    } else if (this.reportMode === 'week') {
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const mondayOffset = (today.getDay() + 6) % 7;
+      for (let i = 7; i >= 0; i--) {
+        const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - mondayOffset - i * 7);
+        const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+        buckets.push({ key: `w${this.ymd(start)}`, label: this.fmtShortDay.format(start), fullLabel: `${this.fmtShortDay.format(start)}\u2013${this.fmtDayEnd.format(end)}`, orders: 0, revenue: 0, cancelled: 0 });
+      }
+    } else {
+      for (let i = 11; i >= 0; i--) {
+        const m = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        buckets.push({ key: `m${m.getFullYear()}-${m.getMonth() + 1}`, label: this.fmtShortMonth.format(m), fullLabel: this.fmtFullMonth.format(m), orders: 0, revenue: 0, cancelled: 0 });
+      }
+    }
+    const index = new Map<string, ReportBucket>(buckets.map(b => [b.key, b]));
+    for (const row of rows) {
+      const d = new Date(row.created_at);
+      if (Number.isNaN(d.getTime())) continue;
+      const bucket = index.get(this.bucketKey(d));
+      if (bucket) {
+        bucket.orders += 1;
+        if (row.status === 'Dibatalkan') bucket.cancelled += 1;
+        else bucket.revenue += Number(row.total_price) || 0;
+      }
+    }
+    this.reportSeries = buckets;
+    this.refreshChartScale();
+  }
+  private niceMax(v: number) {
+    if (v <= 0) return this.reportMetric === 'orders' ? 10 : 100000;
+    const exp = Math.floor(Math.log10(v));
+    const base = Math.pow(10, exp);
+    const n = v / base;
+    const mult = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return mult * base;
+  }
+  refreshChartScale() {
+    const max = this.reportSeries.reduce((m, b) => Math.max(m, this.metricValue(b)), 0);
+    this.chartMax = this.niceMax(max) || 1;
+    this.yTicks = [1, 0.75, 0.5, 0.25, 0].map(t => this.tickLabel(this.chartMax * t));
+  }
+  tickLabel(v: number) { return this.reportMetric === 'orders' ? String(Math.round(v)) : this.fmtCompact.format(v); }
+  metricValue(b: ReportBucket) { return this.reportMetric === 'orders' ? b.orders : b.revenue; }
+  metricLabel(b: ReportBucket) { return this.reportMetric === 'orders' ? String(b.orders) : this.fmtCompact.format(b.revenue); }
+  barPct(b: ReportBucket) {
+    const v = this.metricValue(b);
+    if (v <= 0) return 0;
+    return Math.min(100, Math.max(3, (v / (this.chartMax || 1)) * 100));
+  }
+  get seriesTotal() { return this.reportSeries.reduce((s, b) => s + b.orders, 0); }
+  get seriesRevenue() { return this.reportSeries.reduce((s, b) => s + b.revenue, 0); }
+  get seriesCancelled() { return this.reportSeries.reduce((s, b) => s + b.cancelled, 0); }
+  private exportModeLabel() { return this.reportMode === 'day' ? 'harian' : this.reportMode === 'week' ? 'mingguan' : 'bulanan'; }
+  private exportStamp() { const d = new Date(); const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+  private csvLine(values: Array<string | number>) {
+    return values.map(value => typeof value === 'number' ? String(value) : `"${value.replace(/"/g, '""')}"`).join(';');
+  }
+  private csvAmount(value: number) {
+    return new Intl.NumberFormat('id-ID', { useGrouping: false, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value);
+  }
+
+  /* ---------- Grafik aktivitas pesanan (dashboard, data riil) ---------- */
+  buildDashActivity() {
+    const now = new Date();
+    const counts = new Map<string, number>();
+    for (const o of this.orders) {
+      const d = new Date(o.created_at);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `d${this.ymd(d)}`;
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const bars: { key: string; label: string; value: number; pct: number; title: string }[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = `d${this.ymd(d)}`;
+      bars.push({ key, label: this.fmtWeekday.format(d), value: counts.get(key) || 0, pct: 0, title: '' });
+    }
+    const max = Math.max(...bars.map(b => b.value), 1);
+    const nice = this.niceMax(max);
+    for (const b of bars) {
+      b.pct = b.value === 0 ? 0 : Math.max(3, (b.value / nice) * 100);
+      b.title = `${this.fmtFullDay.format(new Date(b.key.slice(1)))}: ${b.value} pesanan`;
+    }
+    this.dashBars = bars;
+    this.dashTicks = [1, 0.75, 0.5, 0.25, 0].map(t => String(Math.round(nice * t)));
+    this.dashTotal = bars.reduce((s, b) => s + b.value, 0);
+  }
+
+  /* ---------- Tema terang/gelap ---------- */
+  toggleTheme() { this.setTheme(this.theme === 'dark' ? 'light' : 'dark'); }
+  exportCsv() {
+    if (!this.reportSeries.length) { this.notify('Tidak ada data untuk diekspor.', true); return; }
+    const firstPeriod = this.reportSeries[0].fullLabel;
+    const lastPeriod = this.reportSeries[this.reportSeries.length - 1].fullLabel;
+    const generatedAt = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long', timeStyle: 'short' }).format(new Date());
+    const activeOrders = this.seriesTotal - this.seriesCancelled;
+    const cancellationRate = this.seriesTotal ? `${this.csvAmount((this.seriesCancelled / this.seriesTotal) * 100)}%` : '0%';
+    const lines = [
+      'sep=;',
+      this.csvLine(['LAPORAN SKY LAUNDRY']),
+      this.csvLine(['Jenis laporan', `Ringkasan ${this.exportModeLabel()}`]),
+      this.csvLine(['Rentang laporan', `${firstPeriod} – ${lastPeriod}`]),
+      this.csvLine(['Waktu ekspor', generatedAt]),
+      '',
+      this.csvLine(['RINGKASAN', 'NILAI']),
+      this.csvLine(['Total pesanan', this.seriesTotal]),
+      this.csvLine(['Pesanan aktif', activeOrders]),
+      this.csvLine(['Pesanan dibatalkan', this.seriesCancelled]),
+      this.csvLine(['Tingkat pembatalan', cancellationRate]),
+      this.csvLine(['Pendapatan bersih (Rp)', `Rp ${this.money(this.seriesRevenue)}`]),
+      '',
+      this.csvLine(['RINCIAN PERIODE']),
+      this.csvLine(['No.', 'Periode', 'Total pesanan', 'Pesanan aktif', 'Dibatalkan', 'Pendapatan bersih (Rp)'])
+    ];
+    this.reportSeries.forEach((bucket, index) => lines.push(this.csvLine([
+      index + 1,
+      bucket.fullLabel,
+      bucket.orders,
+      bucket.orders - bucket.cancelled,
+      bucket.cancelled,
+      this.csvAmount(bucket.revenue)
+    ])));
+    lines.push(this.csvLine(['', 'TOTAL', this.seriesTotal, activeOrders, this.seriesCancelled, this.csvAmount(this.seriesRevenue)]));
+    lines.push('', this.csvLine(['Catatan', 'Pendapatan bersih tidak menghitung pesanan yang dibatalkan.']));
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `laporan-${this.exportModeLabel()}-${this.exportStamp()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.notify('Laporan CSV diunduh.');
+  }
+  async exportPdf() {
+    if (!this.reportSeries.length) { this.notify('Tidak ada data untuk diekspor.', true); return; }
+    try {
+      const [{ jsPDF }, autoTableMod] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+      const autoTable = autoTableMod.default;
+      const fmt = new Intl.NumberFormat('id-ID');
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(20, 33, 58);
+      doc.text('Laporan Sky Laundry', 40, 52);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(110, 122, 140);
+      doc.text(`Grafik ${this.exportModeLabel()} \u2022 Dibuat ${new Date().toLocaleString('id-ID')}`, 40, 70);
+      doc.text(`Total pesanan: ${this.report.total_orders ?? 0}   Selesai: ${this.report.completed_orders ?? 0}   Dalam proses: ${this.report.processing_orders ?? 0}`, 40, 86);
+      doc.text(`Pendapatan (tanpa pesanan dibatalkan): Rp ${fmt.format(this.report.revenue || 0)}   Dibatalkan: ${this.seriesCancelled} pesanan`, 40, 100);
+      autoTable(doc, {
+        startY: 116,
+        head: [['Periode', 'Pesanan', 'Dibatalkan', 'Pendapatan (Rp)']],
+        body: this.reportSeries.map(b => [b.fullLabel, String(b.orders), String(b.cancelled), fmt.format(b.revenue)]),
+        foot: [['Total periode', String(this.seriesTotal), String(this.seriesCancelled), fmt.format(this.seriesRevenue)]],
+        theme: 'grid',
+        styles: { fontSize: 9, cellPadding: 6, textColor: [40, 50, 70] },
+        headStyles: { fillColor: [6, 102, 245], textColor: 255, fontStyle: 'bold' },
+        footStyles: { fillColor: [240, 244, 250], textColor: [40, 50, 70], fontStyle: 'bold' },
+        columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+        margin: { left: 40, right: 40 }
+      });
+      doc.save(`laporan-${this.exportModeLabel()}-${this.exportStamp()}.pdf`);
+      this.notify('Laporan PDF diunduh.');
+    } catch (err) {
+      console.error(err);
+      this.notify('Gagal membuat PDF.', true);
+    }
+  }
+
+  /* ---------- Tema terang/gelap ---------- */
+  setTheme(theme: 'light' | 'dark') {
+    if (this.theme === theme) return;
+    this.theme = theme;
+    try { localStorage.setItem('freshlaundy_theme', theme); } catch {}
+    this.applyTheme();
+  }
+  private applyTheme() {
+    document.documentElement.setAttribute('data-theme', this.theme);
+     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', this.theme === 'dark' ? '#0a1120' : '#38bdf8');
+  }
+
+  statusClass(status: string) {
+    return ({'Diproses':'status-yellow','Dicuci':'status-blue','Setrika':'status-indigo','Selesai':'status-green','Diambil':'status-green','Dibatalkan':'status-red'} as any)[status] || 'status-gray';
+  }
+  get processingCount() { return this.orders.filter(o=>['Diproses','Dicuci','Setrika'].includes(o.status)).length; }
+  get completedCount() { return this.orders.filter(o=>['Selesai','Diambil'].includes(o.status)).length; }
+  money(n: number) { return new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n || 0); }
+}

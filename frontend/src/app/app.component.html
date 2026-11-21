@@ -1,0 +1,4 @@
+@if (toast) { <div class="toast" [class.error]="toastError"><i class="fa-solid" [class.fa-circle-check]="!toastError" [class.fa-circle-exclamation]="toastError"></i> {{toast}}</div> }
+@if (view === 'landing') { <app-home-page [vm]="this"></app-home-page> }
+@if (view === 'login') { <app-login-page [vm]="this"></app-login-page> }
+@if (view === 'dashboard') { <app-admin-dashboard [vm]="this"></app-admin-dashboard> }

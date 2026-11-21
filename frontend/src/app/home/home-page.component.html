@@ -1,0 +1,38 @@
+<div class="landing">
+  <div class="nav-wrap"><nav class="nav shell">
+    <a class="brand" href="#top" (click)="goTo($event,'top')"><span class="brand-icon logo-image"><img src="/image/logo.webp" alt=""></span><span>Sky Laundry<small>Bersih &middot; Rapi &middot; Cepat</small></span></a>
+    <div class="nav-links" [class.open]="vm.mobileMenu"><a href="#top" (click)="goTo($event,'top')">Beranda</a><a href="#services" (click)="goTo($event,'services')">Layanan</a><a href="#process" (click)="goTo($event,'process')">Cara kerja</a><a href="#track" (click)="goTo($event,'track')">Cek pesanan</a><a href="#contact" (click)="goTo($event,'contact')">Lokasi</a></div>
+    <button class="theme-toggle" type="button" (click)="vm.toggleTheme()" [attr.aria-label]="vm.theme==='dark'?'Mode terang':'Mode gelap'"><i class="fa-solid" [class.fa-sun]="vm.theme==='dark'" [class.fa-moon]="vm.theme==='light'"></i></button>
+<button class="menu-toggle" type="button" aria-label="Buka menu" (click)="vm.mobileMenu=!vm.mobileMenu"><i class="fa-solid fa-bars"></i></button>
+  </nav></div>
+  <svg class="hero-clip-defs" aria-hidden="true" focusable="false"><defs><clipPath id="heroClip" clipPathUnits="objectBoundingBox"><path d="M0 0 H1 V0.96 Q0.5 0.79 0 0.96 Z"></path></clipPath></defs></svg>
+  <header id="top" class="hero">
+    <video class="hero-video" autoplay muted loop playsinline preload="metadata" aria-hidden="true"><source src="video/SKY_Laundry_Promo_Silent.mp4" type="video/mp4"></video><div class="hero-shade"></div><div class="hero-orb hero-orb-one"></div><div class="hero-orb hero-orb-two"></div>
+    <div class="hero-content shell">
+      <span class="kicker light">
+        <i class="fa-solid fa-sparkles"></i>
+        LAUNDRY CARE, MADE EASY
+      </span>
+      <h1>Hari lebih ringan,<br><em>pakaian lebih bersih.</em></h1>
+      <p>Laundry profesional yang merawat setiap pakaian dengan teliti. Antar, kami proses, lalu nikmati hasil yang bersih dan wangi.</p>
+      <div class="hero-actions">
+        <a class="btn btn-yellow" href="#services" (click)="goTo($event,'services')">
+          <i class="fa-solid fa-basket-shopping"></i>
+          Cek layanan
+        </a>
+        <a class="btn btn-outline hero-secondary" href="#track" (click)="goTo($event,'track')">
+          Lacak pesanan <i class="fa-solid fa-arrow-right"></i>
+        </a>
+      </div>
+    </div>
+    <div class="hero-wave"></div>
+  </header>
+  <section id="services" class="section shell"><div class="section-head"><div><span class="kicker">LAYANAN KAMI</span><h2>Pilihan Layanan Laundry</h2><p class="service-title-sub">Perawatan yang pas untuk setiap kebutuhan.</p></div><p>Dari pakaian harian hingga kebutuhan cepat, pilih layanan yang paling sesuai. Harga dihitung transparan per kilogram.</p></div>
+    <div class="service-grid">@for(service of vm.services;track service.id||service.name){<article class="service-card"><span class="service-icon"><i [class]="'fa-solid '+vm.serviceIcon(service)"></i></span><span class="service-tag">{{service.estimated_hours||24}} jam</span><h3>{{service.name}}</h3><p>{{service.description}}</p><div class="service-price"><strong>{{vm.money(service.price_per_kg)}}</strong><small>/ kg</small></div><a href="#track" (click)="goTo($event,'track')">Pilih layanan <i class="fa-solid fa-arrow-right"></i></a></article>}</div>
+  </section>
+  <section id="process" class="process-band"><div class="process-inner shell"><div><span class="kicker light">MUDAH DARI AWAL</span><h2>Proses sederhana,<br>hasil maksimal.</h2><p>Kami membuat urusan laundry jadi praktis supaya Anda bisa fokus pada hal yang lebih penting.</p></div><div class="process-step"><span>01</span><i class="fa-solid fa-bag-shopping"></i><h3>Serahkan cucian</h3><p>Datang ke toko dan pilih jenis layanan yang dibutuhkan.</p></div><div class="process-step"><span>02</span><i class="fa-solid fa-soap"></i><h3>Kami rawat</h3><p>Tim kami mencuci dan menyelesaikan pesanan dengan teliti.</p></div><div class="process-step"><span>03</span><i class="fa-solid fa-shirt"></i><h3>Ambil kembali</h3><p>Lacak status dengan kode pesanan dan ambil saat siap.</p></div></div></section>
+  <section id="track" class="tracking-section shell"><div class="tracking-card"><div class="tracking-copy"><span class="kicker light">ORDER TRACKING</span><h2>Cucian Anda<br>sudah sampai mana?</h2><p>Masukkan kode pada nota untuk melihat status terbaru pesanan Anda.</p><div class="tracking-decoration"><i class="fa-solid fa-box-open"></i><span><b>Update status pesanan</b><small>Praktis, kapan saja</small></span></div></div><div class="track-form-wrap"><form class="track-form" (ngSubmit)="vm.trackOrder()"><label for="track-code">Kode pesanan</label><div class="track-input"><i class="fa-solid fa-magnifying-glass"></i><input id="track-code" name="trackCode" [(ngModel)]="vm.trackCode" placeholder="Contoh: SKY-12345678" required><button class="btn btn-primary" type="submit">Lacak</button></div><small class="track-help">Kode pesanan tercantum pada nota transaksi.</small></form>@if(vm.trackError){<div class="track-result track-error"><i class="fa-solid fa-circle-exclamation"></i><span>{{vm.trackError}}</span></div>}@if(vm.trackResult){<div class="track-result"><span class="track-result-icon"><i class="fa-solid fa-shirt"></i></span><div class="track-result-main"><small>{{vm.trackResult.order_code}}</small><b>{{vm.trackResult.customer_name}}</b><span>{{vm.trackResult.service_name}} � {{vm.trackResult.weight_kg}} kg</span></div><span class="status-pill" [class]="vm.statusClass(vm.trackResult.status)">{{vm.trackResult.status}}</span><strong>{{vm.money(vm.trackResult.total_price)}}</strong></div>}</div></div></section>
+  <section id="contact" class="contact-section shell"><div class="contact-panel"><div class="contact-info"><span class="kicker light">KUNJUNGI TOKO</span><h3>Kami senang<br>bisa membantu.</h3><div class="contact-row"><span><i class="fa-solid fa-location-dot"></i></span><div><small>Alamat</small><b>Kubu Raya, Jl. Raya Rasau Jaya<br>Jl. Pendidikan, Kalimantan Barat</b></div></div><div class="contact-row"><span><i class="fa-brands fa-whatsapp"></i></span><div><small>WhatsApp / Telepon</small><b>Hubungi toko untuk informasi</b></div></div><div class="contact-row"><span><i class="fa-regular fa-clock"></i></span><div><small>Jam operasional</small><b>Setiap hari � 07.00�21.00 WIB</b></div></div></div><div class="map-panel"><iframe title="Peta lokasi Sky Laundry" loading="lazy" src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d31918.21562075457!2d109.3265714743164!3d-0.2609109999999983!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x2e1d477c538cab51%3A0x3cebcb1d64855c13!2sSky%20laundry%20rasau!5e0!3m2!1sid!2sid!4v1795227074758!5m2!1sid!2sid" referrerpolicy="no-referrer-when-downgrade"></iframe></div></div></section>
+  <footer class="footer"><div class="shell footer-main"><a class="brand" href="#top"><span class="brand-icon logo-image"><img src="/image/logo.webp" alt=""></span><span>Sky Laundry<small>Bersih &middot; Rapi &middot; Cepat</small></span></a><p>&copy; 2026 Sky Laundry. Semua hak dilindungi.</p><button class="back-top" type="button" (click)="vm.go('login')">Masuk admin <i class="fa-solid fa-arrow-right-to-bracket"></i></button></div></footer>
+</div>
+

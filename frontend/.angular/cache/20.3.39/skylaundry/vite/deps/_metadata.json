@@ -1,0 +1,85 @@
+{
+  "hash": "51f5dd59",
+  "configHash": "4094ebd8",
+  "lockfileHash": "6b59f342",
+  "browserHash": "9504fc32",
+  "optimized": {
+    "@angular/common": {
+      "src": "../../../../../../node_modules/@angular/common/fesm2022/common.mjs",
+      "file": "@angular_common.js",
+      "fileHash": "56add90a",
+      "needsInterop": false
+    },
+    "@angular/common/http": {
+      "src": "../../../../../../node_modules/@angular/common/fesm2022/http.mjs",
+      "file": "@angular_common_http.js",
+      "fileHash": "3273c71a",
+      "needsInterop": false
+    },
+    "@angular/core": {
+      "src": "../../../../../../node_modules/@angular/core/fesm2022/core.mjs",
+      "file": "@angular_core.js",
+      "fileHash": "99719dff",
+      "needsInterop": false
+    },
+    "@angular/forms": {
+      "src": "../../../../../../node_modules/@angular/forms/fesm2022/forms.mjs",
+      "file": "@angular_forms.js",
+      "fileHash": "a33fd36e",
+      "needsInterop": false
+    },
+    "@angular/platform-browser": {
+      "src": "../../../../../../node_modules/@angular/platform-browser/fesm2022/platform-browser.mjs",
+      "file": "@angular_platform-browser.js",
+      "fileHash": "ecbdff30",
+      "needsInterop": false
+    },
+    "jspdf": {
+      "src": "../../../../../../node_modules/jspdf/dist/jspdf.es.min.js",
+      "file": "jspdf.js",
+      "fileHash": "57ae9be1",
+      "needsInterop": false
+    },
+    "jspdf-autotable": {
+      "src": "../../../../../../node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.mjs",
+      "file": "jspdf-autotable.js",
+      "fileHash": "247fb643",
+      "needsInterop": false
+    },
+    "zone.js": {
+      "src": "../../../../../../node_modules/zone.js/fesm2015/zone.js",
+      "file": "zone__js.js",
+      "fileHash": "4cc1735e",
+      "needsInterop": true
+    }
+  },
+  "chunks": {
+    "html2canvas.esm-HFV44DML": {
+      "file": "html2canvas__esm-HFV44DML.js"
+    },
+    "purify.es-DBQ7M4GX": {
+      "file": "purify__es-DBQ7M4GX.js"
+    },
+    "index.es-HGOJF6NC": {
+      "file": "index__es-HGOJF6NC.js"
+    },
+    "chunk-CC7W4HSK": {
+      "file": "chunk-CC7W4HSK.js"
+    },
+    "chunk-X3FCB3KO": {
+      "file": "chunk-X3FCB3KO.js"
+    },
+    "chunk-ZA7ENNAH": {
+      "file": "chunk-ZA7ENNAH.js"
+    },
+    "chunk-EOZKSR4E": {
+      "file": "chunk-EOZKSR4E.js"
+    },
+    "chunk-WUUVWCMF": {
+      "file": "chunk-WUUVWCMF.js"
+    },
+    "chunk-I6DCS273": {
+      "file": "chunk-I6DCS273.js"
+    }
+  }
+}
