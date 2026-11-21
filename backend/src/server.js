@@ -20,7 +20,24 @@ const fail = (res, error) => {
   if (isSupabaseConnectionError(error)) {
     return res.status(503).json({ message: 'Backend tidak dapat terhubung ke Supabase. Periksa SUPABASE_URL di backend/.env dan koneksi jaringan server.' });
   }
-  console.error('Permintaan database gagal:', error?.message || error);
+  console.error('Permintaan database gagal:', {
+    code: error?.code,
+    message: error?.message,
+    details: error?.details,
+    hint: error?.hint
+  });
+  if (error?.code === '42703' || error?.code === 'PGRST204') {
+    return res.status(503).json({ message: 'Skema tabel layanan di Supabase belum lengkap. Jalankan supabase/migrations/20261102_add_service_icon.sql pada SQL Editor Supabase, lalu coba lagi.' });
+  }
+  if (error?.code === '42P01' || error?.code === 'PGRST205') {
+    return res.status(503).json({ message: 'Tabel yang dibutuhkan belum tersedia di Supabase. Jalankan supabase/schema.sql pada SQL Editor Supabase.' });
+  }
+  if (error?.code === '42501') {
+    return res.status(503).json({ message: 'Supabase menolak akses database. Pastikan backend menggunakan SUPABASE_SERVICE_ROLE_KEY yang benar.' });
+  }
+  if (error?.code === '28P01' || error?.code === 'PGRST301') {
+    return res.status(503).json({ message: 'Kredensial Supabase backend tidak valid. Periksa SUPABASE_URL dan SUPABASE_SERVICE_ROLE_KEY pada environment deployment.' });
+  }
   return res.status(500).json({ message: 'Permintaan database gagal. Periksa konfigurasi dan log backend.' });
 };
 const serviceIcons = new Set([
