@@ -464,13 +464,14 @@ app.get('/api/owner/attendance', requireAuth, requireOwner, asyncRoute(async (re
   const date = String(req.query.date || jakartaDate()), month = String(req.query.month || date.slice(0, 7));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({ message: 'Tanggal absensi tidak valid.' });
   // `tanggal` is a PostgreSQL DATE (local calendar day), not a timestamp.
-  // Use calendar date bounds so UTC conversion cannot move an attendance row
-  // into an adjacent month. The upper bound is inclusive and date-only.
+  // Compute the actual last calendar day of the selected month. The
+  // nextJakartaDate helper advances by one day, so it is not suitable here.
   const start = `${month}-01`;
-  const endExclusive = nextJakartaDate(start);
-  const endInclusive = new Date(`${endExclusive}T00:00:00Z`);
-  endInclusive.setUTCDate(endInclusive.getUTCDate() - 1);
-  const end = endInclusive.toISOString().slice(0, 10);
+  const [selectedYear, selectedMonth] = month.split('-').map(Number);
+  const end = new Date(Date.UTC(selectedYear, selectedMonth, 0)).toISOString().slice(0, 10);
+  console.info('[owner attendance] Monthly query range:', {
+    table: 'absensi', dateField: 'tanggal', month, startInclusive: start, endInclusive: end
+  });
   const [{ data: daily, error: dailyError }, { data: monthly, error: monthError }, { data: employees, error: employeeError }] = await Promise.all([
     adminDb.from('absensi').select('*,karyawan(nama,jabatan,no_hp)').eq('tanggal', date).order('created_at'),
     adminDb.from('absensi').select('karyawan_id,status,tanggal').gte('tanggal', start).lte('tanggal', end),
