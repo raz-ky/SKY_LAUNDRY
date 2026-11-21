@@ -88,9 +88,15 @@ app.get('/api/admin/services', requireAuth, requireAdmin, asyncRoute(async (_req
 }));
 app.post('/api/admin/services', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const { name, description = '', icon = 'fa-shirt', price_per_kg, estimated_hours = 24, is_active = true } = req.body || {};
-  if (!name || !Number.isFinite(Number(price_per_kg)) || Number(price_per_kg) < 0) return res.status(400).json({ message: 'Nama layanan dan harga valid wajib diisi.' });
+  const normalizedName = String(name || '').trim();
+  const normalizedDescription = String(description || '').trim();
+  const price = Number(price_per_kg);
+  const hours = Number(estimated_hours);
+  if (!normalizedName || !Number.isFinite(price) || price < 0) return res.status(400).json({ message: 'Nama layanan dan harga valid wajib diisi.' });
+  if (!Number.isInteger(hours) || hours < 1) return res.status(400).json({ message: 'Estimasi waktu harus berupa bilangan bulat minimal 1 jam.' });
   if (!serviceIcons.has(icon)) return res.status(400).json({ message: 'Ikon layanan tidak valid.' });
-  const { data, error } = await adminDb.from('services').insert({ name, description, icon, price_per_kg: Number(price_per_kg), estimated_hours: Number(estimated_hours), is_active }).select().single();
+  const { data, error } = await adminDb.from('services').insert({ name: normalizedName, description: normalizedDescription, icon, price_per_kg: price, estimated_hours: hours, is_active: typeof is_active === 'boolean' ? is_active : true }).select().single();
+  if (error?.code === '23505') return res.status(409).json({ message: 'Nama layanan sudah digunakan. Gunakan nama yang berbeda.' });
   if (error) return fail(res, error);
   res.status(201).json(data);
 }));

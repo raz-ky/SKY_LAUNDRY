@@ -73,6 +73,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   email = '';
   password = '';
   busy = false;
+  serviceBusy = false;
   printerBusy = false;
   printerStatus: PrinterConnectionStatus = { connected: false, name: null };
   newlyCreatedOrder: Order | null = null;
@@ -279,9 +280,39 @@ export class AppComponent implements OnInit, AfterViewInit {
     });
   }
   addService() {
-    this.api.createService(this.newService).subscribe({
-      next: s => { this.services=[s,...this.services]; this.newService={name:'',description:'',icon:'fa-shirt',price_per_kg:7000,estimated_hours:24}; this.notify('Layanan berhasil ditambahkan.'); },
-      error: e => this.notify(e.error?.message || 'Gagal menambah layanan.', true)
+    const payload = {
+      name: String(this.newService.name || '').trim(),
+      description: String(this.newService.description || '').trim(),
+      icon: this.newService.icon,
+      price_per_kg: Number(this.newService.price_per_kg),
+      estimated_hours: Number(this.newService.estimated_hours),
+      is_active: true
+    };
+    if (!payload.name) {
+      this.notify('Nama layanan wajib diisi.', true);
+      return;
+    }
+    if (!Number.isFinite(payload.price_per_kg) || payload.price_per_kg < 0) {
+      this.notify('Harga layanan harus berupa angka 0 atau lebih.', true);
+      return;
+    }
+    if (!Number.isInteger(payload.estimated_hours) || payload.estimated_hours < 1) {
+      this.notify('Estimasi waktu harus berupa bilangan bulat minimal 1 jam.', true);
+      return;
+    }
+
+    this.serviceBusy = true;
+    this.api.createService(payload).subscribe({
+      next: service => {
+        this.services = [service, ...this.services];
+        this.newService = {name:'',description:'',icon:'fa-shirt',price_per_kg:7000,estimated_hours:24};
+        this.serviceBusy = false;
+        this.notify('Layanan berhasil ditambahkan.');
+      },
+      error: (e: HttpErrorResponse) => {
+        this.serviceBusy = false;
+        this.notify(e.error?.message || 'Gagal menambah layanan. Periksa koneksi API dan coba lagi.', true);
+      }
     });
   }
   /* ---------- Pelanggan: hapus data ---------- */
