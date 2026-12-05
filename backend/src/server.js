@@ -301,7 +301,7 @@ app.get('/api/orders/track/:code', asyncRoute(async (req, res) => {
 }));
 app.get('/api/orders/track/token/:token', asyncRoute(async (req,res) => {
   const token=String(req.params.token || '');
-  if(!/^[a-f0-9]{48}$/.test(token)) return res.status(404).json({message:'Tautan lacak tidak valid.'});
+  if(!/^[a-f0-9]{64}$/.test(token)) return res.status(404).json({message:'Tautan lacak tidak valid.'});
   const {data,error}=await adminDb.from('orders').select('order_code,service_name,pricing_type,weight_kg,total_price,diskon,status,status_pembayaran,created_at,updated_at,order_items(nama_item,jumlah,catatan,harga_satuan)').eq('tracking_token',token).maybeSingle();
   if(error) return fail(res,error);
   if(!data) return res.status(404).json({message:'Pesanan tidak ditemukan.'});
@@ -455,9 +455,28 @@ app.delete('/api/admin/orders/:id', requireAuth, requireOwner, asyncRoute(async 
   res.json({ deleted: 1 });
 }));
 app.get('/api/admin/customers', requireAuth, requireAdmin, asyncRoute(async (_req, res) => {
-  const { data, error } = await adminDb.from('customers').select('*').order('nama');
-  if (error) return fail(res, error);
-  res.json(data || []);
+  const [{ data: saved, error: customerError }, { data: orders, error: orderError }] = await Promise.all([
+    adminDb.from('customers').select('*').order('nama'),
+    adminDb.from('orders').select('customer_id,customer_name,customer_phone,created_at').order('created_at', { ascending: false }).limit(5000)
+  ]);
+  if (customerError) return fail(res, customerError);
+  if (orderError) return fail(res, orderError);
+  const rows = new Map();
+  const keys = customer => [customer.id ? `id:${customer.id}` : '', normalizePhone(customer.no_hp || customer.customer_phone) ? `phone:${normalizePhone(customer.no_hp || customer.customer_phone)}` : '', `name:${String(customer.nama || customer.customer_name || '').trim().toLowerCase()}`].filter(Boolean);
+  for (const customer of saved || []) {
+    const row = { ...customer, last_transaction_at: null };
+    for (const key of keys(row)) rows.set(key, row);
+  }
+  for (const order of orders || []) {
+    const orderKeys = keys({ id: order.customer_id, customer_name: order.customer_name, customer_phone: order.customer_phone });
+    let row = orderKeys.map(key => rows.get(key)).find(Boolean);
+    if (!row) {
+      row = { id: order.customer_id || null, nama: order.customer_name, no_hp: order.customer_phone || '', created_at: null, last_transaction_at: order.created_at };
+    } else if (!row.last_transaction_at || new Date(order.created_at) > new Date(row.last_transaction_at)) row.last_transaction_at = order.created_at;
+    for (const key of [...keys(row), ...orderKeys]) rows.set(key, row);
+  }
+  const unique = [...new Set(rows.values())].sort((a,b) => String(a.nama).localeCompare(String(b.nama),'id'));
+  res.json(unique);
 }));
 app.post('/api/admin/customers', requireAuth, requireAdmin, asyncRoute(async (req,res) => {
   const nama=String(req.body?.nama || '').trim(), no_hp=String(req.body?.no_hp || '').trim(), normalized=normalizePhone(no_hp);
