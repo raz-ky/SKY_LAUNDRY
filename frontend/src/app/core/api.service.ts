@@ -15,6 +15,7 @@ export class ApiService {
   attendanceClockIn(data: any) { return this.http.post<any>(`${this.base}/attendance/clock-in`, data); }
   attendanceClockOut(data: any) { return this.http.post<any>(`${this.base}/attendance/clock-out`, data); }
   attendanceRequest(data: any) { return this.http.post<any>(`${this.base}/attendance/request`, data); }
+  attendanceHistory(month: string) { return this.http.get<any[]>(`${this.base}/attendance/history`, { params: { month } }); }
   orders(status = 'Semua', q = '') {
     let params = new HttpParams().set('status', status);
     if (q) params = params.set('q', q);
@@ -26,11 +27,17 @@ export class ApiService {
   updateOrder(id: string, data: any) { return this.http.patch<any>(`${this.base}/admin/orders/${id}`, data); }
   deleteOrder(id: string, alasan = '') { return this.http.request<{ deleted: number }>('DELETE', `${this.base}/admin/orders/${id}`, { body: { alasan } }); }
   track(code: string) { return this.http.get<any>(`${this.base}/orders/track/${encodeURIComponent(code)}`); }
+  trackToken(token: string) { return this.http.get<any>(`${this.base}/orders/track/token/${encodeURIComponent(token)}`); }
   customers() { return this.http.get<any[]>(`${this.base}/admin/customers`); }
+  saveCustomer(data: any, id?: string) { return id ? this.http.patch<any>(`${this.base}/admin/customers/${id}`, data) : this.http.post<any>(`${this.base}/admin/customers`, data); }
+  deleteRequest(entity_type: string, target_id: string, alasan: string) { return this.http.post<any>(`${this.base}/admin/delete-requests`, { entity_type, target_id, alasan }); }
+  deleteRequests() { return this.http.get<any[]>(`${this.base}/owner/delete-requests`); }
+  decideDeleteRequest(id: string, decision: 'approve'|'reject', alasan_penolakan = '') { return this.http.patch<any>(`${this.base}/owner/delete-requests/${id}`, { decision, alasan_penolakan }); }
   deleteCustomer(name: string, phone = '') {
     const params = new HttpParams().set('name', name).set('phone', phone);
     return this.http.delete<{ deleted: number }>(`${this.base}/admin/customers`, { params });
   }
+  deleteCustomerById(id: string) { return this.http.delete<any>(`${this.base}/admin/customers/${id}`); }
   reports() { return this.http.get<any>(`${this.base}/admin/reports`); }
   adminServices() { return this.http.get<any[]>(`${this.base}/admin/services`); }
   createService(data: any) { return this.http.post<any>(`${this.base}/admin/services`, data); }
@@ -43,6 +50,7 @@ export class ApiService {
   deleteExpense(id: string) { return this.http.delete<any>(`${this.base}/owner/expenses/${id}`); }
   employees() { return this.http.get<any[]>(`${this.base}/owner/employees`); }
   employeeAttendanceCount(id: string) { return this.http.get<{ count: number }>(`${this.base}/owner/employees/${id}/attendance-count`); }
+  employeeAttendanceDetail(id: string, month: string) { return this.http.get<any>(`${this.base}/owner/employees/${id}/attendance-detail`, { params: { month } }); }
   createEmployee(data: any) { return this.http.post<any>(`${this.base}/owner/employees`, data); }
   updateEmployee(id: string, data: any) { return this.http.patch<any>(`${this.base}/owner/employees/${id}`, data); }
   deleteEmployee(id: string) { return this.http.delete<any>(`${this.base}/owner/employees/${id}`); }

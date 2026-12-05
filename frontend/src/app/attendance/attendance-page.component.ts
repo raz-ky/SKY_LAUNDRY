@@ -17,6 +17,8 @@ export class AttendancePageComponent implements OnDestroy {
   pin = '';
   employee: any = null;
   today: any = null;
+  history: any[] = [];
+  historyMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date()).slice(0, 7);
   photo = '';
   proof = '';
   requestType: 'Sakit' | 'Izin' = 'Sakit';
@@ -30,6 +32,7 @@ export class AttendancePageComponent implements OnDestroy {
     if (localStorage.getItem('sky_attendance_token')) {
       try { this.employee = JSON.parse(localStorage.getItem('sky_attendance_employee') || 'null'); } catch { this.employee = null; }
       this.refreshToday();
+      this.loadHistory();
     }
   }
 
@@ -44,6 +47,7 @@ export class AttendancePageComponent implements OnDestroy {
         this.pin = '';
         this.busy = false;
         this.refreshToday();
+        this.loadHistory();
       },
       error: (e: HttpErrorResponse) => { this.busy = false; this.error = e.error?.message || 'Login absensi gagal.'; }
     });
@@ -58,6 +62,8 @@ export class AttendancePageComponent implements OnDestroy {
       }
     });
   }
+
+  loadHistory() { if (this.employee) this.api.attendanceHistory(this.historyMonth).subscribe({ next: rows => this.history = rows || [], error: () => this.history = [] }); }
 
   async startCamera() {
     this.error = '';
@@ -114,6 +120,7 @@ export class AttendancePageComponent implements OnDestroy {
         this.busy = false; this.photo = ''; this.today = result;
         this.message = result.verification_message || (result.status === 'Perlu ditinjau' ? 'Absen tercatat dan menunggu pemeriksaan owner.' : 'Absensi berhasil tercatat.');
         this.refreshToday();
+        this.loadHistory();
       },
       error: (e: HttpErrorResponse) => { this.busy = false; this.error = e.error?.message || 'Absensi gagal dikirim.'; }
     });
