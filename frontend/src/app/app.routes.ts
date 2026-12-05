@@ -1,5 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { CanActivateFn, Router, Routes } from '@angular/router';
+import { TrackingPageComponent } from './tracking/tracking-page.component';
 
 @Component({ standalone: true, template: '' })
 class RoutedPageComponent {}
@@ -18,6 +19,7 @@ export const routes: Routes = [
   { path: '', ...publicPage },
   { path: 'login', ...publicPage },
   { path: 'lacak', ...publicPage },
+  { path: 'lacak/:token', component: TrackingPageComponent },
   { path: 'absensi-karyawan', ...publicPage },
   { path: 'dashboard', ...dashboardPage(['owner','admin']) },
   { path: 'pesanan', ...dashboardPage(['owner','admin']) },
@@ -29,6 +31,7 @@ export const routes: Routes = [
   { path: 'keuangan', ...dashboardPage(['owner']) },
   { path: 'absensi', ...dashboardPage(['owner']) },
   { path: 'karyawan', ...dashboardPage(['owner']) },
+  { path: 'karyawan/:id/absensi', ...dashboardPage(['owner']) },
   { path: 'laporan', ...dashboardPage(['owner']) },
   { path: 'jejak-audit', ...dashboardPage(['owner']) },
   { path: 'rekonsiliasi-kas', ...dashboardPage(['owner']) },

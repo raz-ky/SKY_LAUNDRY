@@ -115,6 +115,60 @@ const getOrder = async id => {
   const { data, error } = await adminDb.from('orders').select('*').eq('id', id).maybeSingle();
   return { data, error };
 };
+const normalizePhone = value => {
+  const digits = String(value || '').replace(/\D/g, '');
+  return digits.startsWith('0') ? `62${digits.slice(1)}` : digits.startsWith('8') ? `62${digits}` : digits;
+};
+const normalizeOrderItems = items => {
+  if (!Array.isArray(items) || !items.length) return null;
+  const normalized = items.map(item => ({
+    nama_item: String(item?.nama_item || '').trim(),
+    jumlah: Number(item?.jumlah),
+    catatan: String(item?.catatan || '').trim()
+  }));
+  return normalized.every(item => item.nama_item && Number.isInteger(item.jumlah) && item.jumlah > 0) ? normalized : null;
+};
+const readDeleteTarget = async (type, id) => {
+  const table = ({ order: 'orders', customer: 'customers', service: 'services', expense: 'pengeluaran', attendance: 'absensi' })[type];
+  if (!table) return { data: null, error: { message: 'Jenis data tidak didukung.' } };
+  const select = type === 'attendance' ? '*,karyawan(nama)' : '*';
+  return adminDb.from(table).select(select).eq('id', id).maybeSingle();
+};
+const performDeletion = async (req, type, id, reason) => {
+  const { data: oldValue, error: readError } = await readDeleteTarget(type, id);
+  if (readError) return { error: readError };
+  if (!oldValue) return { missing: true };
+  const table = ({ order: 'orders', customer: 'customers', service: 'services', expense: 'pengeluaran', attendance: 'absensi' })[type];
+  if (type === 'order' && oldValue.status_pembayaran === 'Lunas' && !reason) return { message: 'Alasan penghapusan order Lunas wajib diisi.' };
+  if (type === 'customer') {
+    const { data: orders, error } = await adminDb.from('orders').select('*').eq('customer_id', id);
+    if (error) return { error };
+    if ((orders || []).some(row => row.status_pembayaran === 'Lunas')) return { message: 'Pelanggan memiliki order Lunas. Selesaikan penghapusan order satu per satu lebih dahulu.' };
+    const { error: orderDeleteError } = await adminDb.from('orders').delete().eq('customer_id', id);
+    if (orderDeleteError) return { error: orderDeleteError };
+    for (const order of orders || []) {
+      const auditError = await writeAudit(req, 'Hapus order via pelanggan', 'orders', order.id, order, null, 'Penghapusan data pelanggan');
+      if (auditError) return { error: auditError };
+    }
+  }
+  if (type === 'attendance') {
+    const paths = [...new Set([oldValue.foto_masuk_url, oldValue.foto_pulang_url, oldValue.bukti_pengajuan_url].filter(Boolean))];
+    if (paths.length) {
+      const { error } = await adminDb.storage.from('attendance-private').remove(paths);
+      if (error) return { error };
+    }
+  }
+  if (type === 'expense' && oldValue.bukti_url) {
+    const { error } = await adminDb.storage.from('attendance-private').remove([oldValue.bukti_url]);
+    if (error) return { error };
+  }
+  const { error: deleteError } = await adminDb.from(table).delete().eq('id', id);
+  if (deleteError) return { error: deleteError };
+  const action = ({ order: 'Hapus order', customer: 'Hapus pelanggan', service: 'Hapus layanan/harga', expense: 'Hapus pengeluaran', attendance: 'Hapus absensi' })[type];
+  const description = type === 'attendance' ? `${oldValue.karyawan?.nama || 'Karyawan'} · ${oldValue.tanggal}` : reason;
+  const auditError = await writeAudit(req, action, table, id, oldValue, null, description);
+  return auditError ? { error: auditError } : { deleted: true, oldValue };
+};
 const logAttendanceError = (endpoint, error) => console.error(`[${endpoint}] Permintaan Supabase gagal:`, {
   code: error?.code,
   message: error?.message || String(error),
@@ -196,15 +250,16 @@ app.get('/api/admin/services', requireAuth, requireAdmin, asyncRoute(async (_req
   res.json(data || []);
 }));
 app.post('/api/admin/services', requireAuth, requireOwner, asyncRoute(async (req, res) => {
-  const { name, description = '', icon = 'fa-shirt', price_per_kg, estimated_hours = 24, is_active = true } = req.body || {};
+  const { name, description = '', icon = 'fa-shirt', price_per_kg, price_per_unit = 0, pricing_type='kg', estimated_hours = 24, is_active = true } = req.body || {};
   const normalizedName = String(name || '').trim();
   const normalizedDescription = String(description || '').trim();
   const price = Number(price_per_kg);
   const hours = Number(estimated_hours);
-  if (!normalizedName || !Number.isFinite(price) || price < 0) return res.status(400).json({ message: 'Nama layanan dan harga valid wajib diisi.' });
+  const unitPrice=Number(price_per_unit);
+  if (!normalizedName || !Number.isFinite(price) || price < 0 || !Number.isFinite(unitPrice) || unitPrice < 0 || !['kg','unit'].includes(pricing_type)) return res.status(400).json({ message: 'Nama layanan, mode tarif, dan harga valid wajib diisi.' });
   if (!Number.isInteger(hours) || hours < 1) return res.status(400).json({ message: 'Estimasi waktu harus berupa bilangan bulat minimal 1 jam.' });
   if (!serviceIcons.has(icon)) return res.status(400).json({ message: 'Ikon layanan tidak valid.' });
-  const { data, error } = await adminDb.from('services').insert({ name: normalizedName, description: normalizedDescription, icon, price_per_kg: price, estimated_hours: hours, is_active: typeof is_active === 'boolean' ? is_active : true }).select().single();
+  const { data, error } = await adminDb.from('services').insert({ name: normalizedName, description: normalizedDescription, icon, pricing_type, price_per_kg: price, price_per_unit:unitPrice, estimated_hours: hours, is_active: typeof is_active === 'boolean' ? is_active : true }).select().single();
   if (error?.code === '23505') return res.status(409).json({ message: 'Nama layanan sudah digunakan. Gunakan nama yang berbeda.' });
   if (error) return fail(res, error);
   const auditError = await writeAudit(req, 'Buat layanan', 'services', data.id, null, data);
@@ -212,10 +267,12 @@ app.post('/api/admin/services', requireAuth, requireOwner, asyncRoute(async (req
   res.status(201).json(data);
 }));
 app.patch('/api/admin/services/:id', requireAuth, requireOwner, asyncRoute(async (req, res) => {
-  const allowed = ['name','description','icon','price_per_kg','estimated_hours','is_active'];
+  const allowed = ['name','description','icon','price_per_kg','price_per_unit','pricing_type','estimated_hours','is_active'];
   const patch = Object.fromEntries(Object.entries(req.body || {}).filter(([key]) => allowed.includes(key)));
   if (!Object.keys(patch).length) return res.status(400).json({ message: 'Tidak ada perubahan yang dikirim.' });
   if (patch.icon !== undefined && !serviceIcons.has(patch.icon)) return res.status(400).json({ message: 'Ikon layanan tidak valid.' });
+  if (patch.pricing_type !== undefined && !['kg','unit'].includes(patch.pricing_type)) return res.status(400).json({message:'Mode harga layanan tidak valid.'});
+  for(const key of ['price_per_kg','price_per_unit']) if(patch[key]!==undefined && (!Number.isFinite(Number(patch[key])) || Number(patch[key])<0)) return res.status(400).json({message:'Harga layanan harus nol atau lebih.'});
   const { data: oldValue, error: readError } = await adminDb.from('services').select('*').eq('id', req.params.id).maybeSingle();
   if (readError) return fail(res, readError);
   if (!oldValue) return res.status(404).json({ message: 'Layanan tidak ditemukan.' });
@@ -236,15 +293,22 @@ app.delete('/api/admin/services/:id', requireAuth, requireOwner, asyncRoute(asyn
 
 app.get('/api/orders/track/:code', asyncRoute(async (req, res) => {
   const code = String(req.params.code || '').trim();
-  const { data, error } = await adminDb.from('orders')
-    .select('order_code,customer_name,service_name,weight_kg,total_price,status,created_at')
+  const { data, error } = await adminDb.from('orders').select('id,order_code,customer_name,service_name,pricing_type,weight_kg,total_price,diskon,status,status_pembayaran,created_at,updated_at,tracking_token,order_items(nama_item,jumlah,catatan,harga_satuan)')
     .eq('order_code', code).maybeSingle();
   if (error) return fail(res, error);
   if (!data) return res.status(404).json({ message: 'Pesanan tidak ditemukan. Periksa kembali kode pesanan.' });
   res.json(data);
 }));
+app.get('/api/orders/track/token/:token', asyncRoute(async (req,res) => {
+  const token=String(req.params.token || '');
+  if(!/^[a-f0-9]{48}$/.test(token)) return res.status(404).json({message:'Tautan lacak tidak valid.'});
+  const {data,error}=await adminDb.from('orders').select('order_code,service_name,pricing_type,weight_kg,total_price,diskon,status,status_pembayaran,created_at,updated_at,order_items(nama_item,jumlah,catatan,harga_satuan)').eq('tracking_token',token).maybeSingle();
+  if(error) return fail(res,error);
+  if(!data) return res.status(404).json({message:'Pesanan tidak ditemukan.'});
+  res.json(data);
+}));
 app.get('/api/admin/orders', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
-  let query = adminDb.from('orders').select('*').order('created_at', { ascending: false }).limit(500);
+  let query = adminDb.from('orders').select('*,order_items(*)').order('created_at', { ascending: false }).limit(500);
   if (req.query.status && req.query.status !== 'Semua') query = query.eq('status', req.query.status);
   if (req.query.q) query = query.or(`order_code.ilike.%${String(req.query.q).replace(/[(),]/g,'')}%,customer_name.ilike.%${String(req.query.q).replace(/[(),]/g,'')}%`);
   const { data, error } = await query;
@@ -253,18 +317,21 @@ app.get('/api/admin/orders', requireAuth, requireAdmin, asyncRoute(async (req, r
 }));
 app.post('/api/admin/orders', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const b = req.body || {};
-  const weight = Number(b.weight_kg), discount = Number(b.diskon || 0);
-  if (!String(b.customer_name || '').trim() || !String(b.service_name || '').trim() || !Number.isFinite(weight) || weight <= 0 || !Number.isFinite(discount) || discount < 0) return res.status(400).json({ message: 'Nama pelanggan, layanan, berat, dan diskon wajib valid.' });
+  const weight = Number(b.weight_kg), discount = Number(b.diskon || 0), items=normalizeOrderItems(b.items);
+  if (!String(b.customer_name || '').trim() || !String(b.service_name || '').trim() || !items || !Number.isFinite(discount) || discount < 0) return res.status(400).json({ message: 'Nama pelanggan, layanan, rincian item, dan diskon wajib valid.' });
+  if (b.pricing_type==='kg' && (!Number.isFinite(weight) || weight <= 0)) return res.status(400).json({ message:'Berat kiloan wajib lebih dari nol.' });
   const { data, error } = await adminDb.rpc('create_laundry_order', {
-    p_customer_name: String(b.customer_name).trim(), p_customer_phone: String(b.customer_phone || '').trim(),
-    p_service_name: String(b.service_name).trim(), p_weight_kg: weight, p_notes: String(b.notes || '').trim(),
-    p_discount: discount, p_owner_override: req.profile.role === 'owner'
+    p_customer_name: String(b.customer_name).trim(), p_customer_phone: String(b.customer_phone || '').trim(), p_customer_id: b.customer_id || null,
+    p_service_name: String(b.service_name).trim(), p_weight_kg: b.pricing_type==='unit' ? null : weight, p_notes: String(b.notes || '').trim(),
+    p_discount: discount, p_owner_override: req.profile.role === 'owner', p_items:items
   });
   if (error?.code === 'P0001') return res.status(400).json({ message: error.message });
   if (error) return fail(res, error);
   const auditError = await writeAudit(req, 'Buat order', 'orders', data.id, null, data, discount ? `Diskon Rp ${discount}` : '');
   if (auditError) return fail(res, auditError);
-  res.status(201).json(data);
+  const {data:orderItems,error:itemError}=await adminDb.from('order_items').select('*').eq('order_id',data.id);
+  if(itemError) return fail(res,itemError);
+  res.status(201).json({...data,order_items:orderItems || []});
 }));
 app.patch('/api/admin/orders/:id/status', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const valid = ['Diproses','Dicuci','Setrika','Selesai','Diambil','Dibatalkan'];
@@ -314,7 +381,8 @@ app.patch('/api/admin/orders/:id/payment-status', requireAuth, requireAdmin, asy
 }));
 app.patch('/api/admin/orders/:id', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const b = req.body || {};
-  if (!b.customer_name || !b.service_name || !(Number(b.weight_kg) > 0)) return res.status(400).json({ message: 'Nama pelanggan, layanan, dan berat wajib valid.' });
+  const items=normalizeOrderItems(b.items);
+  if (!b.customer_name || !b.service_name || !items) return res.status(400).json({ message: 'Nama pelanggan, layanan, dan rincian pakaian wajib valid.' });
   const { data: oldValue, error: readError } = await getOrder(req.params.id);
   if (readError) return fail(res, readError);
   if (!oldValue) return res.status(404).json({ message: 'Pesanan tidak ditemukan.' });
@@ -327,14 +395,33 @@ app.patch('/api/admin/orders/:id', requireAuth, requireAdmin, asyncRoute(async (
   const { data: settings, error: settingsError } = await adminDb.from('shop_settings').select('batas_diskon').eq('id', 1).single();
   if (settingsError) return fail(res, settingsError);
   if (req.profile.role !== 'owner' && discount > Number(settings.batas_diskon || 0)) return res.status(403).json({ message: 'Diskon melebihi batas admin; minta owner menerapkannya.' });
-  const subtotal = Number(service.price_per_kg) * Number(b.weight_kg);
+  const weight=service.pricing_type==='unit' ? null : Number(b.weight_kg);
+  if(service.pricing_type==='kg' && (!Number.isFinite(weight) || weight<=0)) return res.status(400).json({message:'Berat kiloan wajib lebih dari nol.'});
+  const subtotal = service.pricing_type==='unit'
+    ? Number(service.price_per_unit || 0) * items.reduce((sum,item)=>sum+item.jumlah,0)
+    : Number(service.price_per_kg) * Number(weight);
   if (discount > subtotal) return res.status(400).json({ message: 'Diskon tidak boleh melebihi subtotal.' });
+  let customerId=b.customer_id || null;
+  let customerName=String(b.customer_name).trim(), customerPhone=String(b.customer_phone || '').trim();
+  if(customerId) {
+    const {data:customer,error:customerError}=await adminDb.from('customers').select('id,nama,no_hp').eq('id',customerId).maybeSingle();
+    if(customerError) return fail(res,customerError);
+    if(!customer) return res.status(400).json({message:'Pelanggan tidak ditemukan.'});
+    customerName=customer.nama; customerPhone=customer.no_hp;
+  } else {
+    const normalized=normalizePhone(customerPhone);
+    const {data:customer,error:customerError}=await adminDb.from('customers').upsert({nama:customerName,no_hp:customerPhone,no_hp_normalized:normalized||null,updated_at:new Date().toISOString()},{onConflict:'no_hp_normalized'}).select('id,nama,no_hp').maybeSingle();
+    if(customerError) return fail(res,customerError);
+    customerId=customer?.id || null;
+  }
   const patch = {
-    customer_name: b.customer_name,
-    customer_phone: b.customer_phone || '',
+    customer_id:customerId,
+    customer_name: customerName,
+    customer_phone: customerPhone,
     service_id: service.id,
     service_name: service.name,
-    weight_kg: Number(b.weight_kg),
+    pricing_type:service.pricing_type || 'kg',
+    weight_kg: weight,
     total_price: subtotal - discount,
     diskon: discount,
     notes: b.notes ?? undefined,
@@ -344,11 +431,16 @@ app.patch('/api/admin/orders/:id', requireAuth, requireAdmin, asyncRoute(async (
   const { data, error } = await adminDb.from('orders').update(patch).eq('id', req.params.id).select().maybeSingle();
   if (error) return fail(res, error);
   if (!data) return res.status(404).json({ message: 'Pesanan tidak ditemukan.' });
+  const {error:itemDeleteError}=await adminDb.from('order_items').delete().eq('order_id',data.id);
+  if(itemDeleteError) return fail(res,itemDeleteError);
+  const itemRows=items.map(item=>({...item,order_id:data.id,harga_satuan:service.pricing_type==='unit'?Number(service.price_per_unit || 0):null}));
+  const {data:updatedItems,error:itemInsertError}=await adminDb.from('order_items').insert(itemRows).select();
+  if(itemInsertError) return fail(res,itemInsertError);
   const auditError = await writeAudit(req, 'Ubah order/diskon', 'orders', data.id, oldValue, data, discount !== Number(oldValue.diskon || 0) ? `Diskon: Rp ${discount}` : '');
   if (auditError) return fail(res, auditError);
-  res.json(data);
+  res.json({...data,order_items:updatedItems || []});
 }));
-app.delete('/api/admin/orders/:id', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+app.delete('/api/admin/orders/:id', requireAuth, requireOwner, asyncRoute(async (req, res) => {
   const { data: oldValue, error: readError } = await getOrder(req.params.id);
   if (readError) return fail(res, readError);
   if (!oldValue) return res.status(404).json({ message: 'Pesanan tidak ditemukan.' });
@@ -363,13 +455,44 @@ app.delete('/api/admin/orders/:id', requireAuth, requireAdmin, asyncRoute(async 
   res.json({ deleted: 1 });
 }));
 app.get('/api/admin/customers', requireAuth, requireAdmin, asyncRoute(async (_req, res) => {
-  const { data, error } = await adminDb.from('orders').select('customer_name,customer_phone,created_at').order('created_at', { ascending: false }).limit(1000);
+  const { data, error } = await adminDb.from('customers').select('*').order('nama');
   if (error) return fail(res, error);
-  const map = new Map();
-  for (const row of data || []) if (!map.has(row.customer_name + row.customer_phone)) map.set(row.customer_name + row.customer_phone, row);
-  res.json([...map.values()]);
+  res.json(data || []);
 }));
-app.delete('/api/admin/customers', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+app.post('/api/admin/customers', requireAuth, requireAdmin, asyncRoute(async (req,res) => {
+  const nama=String(req.body?.nama || '').trim(), no_hp=String(req.body?.no_hp || '').trim(), normalized=normalizePhone(no_hp);
+  if (!nama) return res.status(400).json({message:'Nama pelanggan wajib diisi.'});
+  const payload={nama,no_hp,no_hp_normalized:normalized || null,updated_at:new Date().toISOString()};
+  const {data,error}=await adminDb.from('customers').insert(payload).select().single();
+  if (error?.code==='23505') return res.status(409).json({message:'Nomor WhatsApp sudah terhubung ke pelanggan lain.'});
+  if(error) return fail(res,error);
+  const auditError=await writeAudit(req,'Buat pelanggan','customers',data.id,null,data);
+  if(auditError) return fail(res,auditError);
+  res.status(201).json(data);
+}));
+app.patch('/api/admin/customers/:id', requireAuth, requireAdmin, asyncRoute(async (req,res) => {
+  const nama=String(req.body?.nama || '').trim(), no_hp=String(req.body?.no_hp || '').trim(), normalized=normalizePhone(no_hp);
+  if(!nama) return res.status(400).json({message:'Nama pelanggan wajib diisi.'});
+  const {data:oldValue,error:readError}=await adminDb.from('customers').select('*').eq('id',req.params.id).maybeSingle();
+  if(readError) return fail(res,readError);
+  if(!oldValue) return res.status(404).json({message:'Pelanggan tidak ditemukan.'});
+  const {data,error}=await adminDb.from('customers').update({nama,no_hp,no_hp_normalized:normalized||null,updated_at:new Date().toISOString()}).eq('id',req.params.id).select().single();
+  if(error?.code==='23505') return res.status(409).json({message:'Nomor WhatsApp sudah terhubung ke pelanggan lain.'});
+  if(error) return fail(res,error);
+  const auditError=await writeAudit(req,'Ubah pelanggan','customers',data.id,oldValue,data);
+  if(auditError) return fail(res,auditError);
+  await adminDb.from('orders').update({customer_name:data.nama,customer_phone:data.no_hp}).eq('customer_id',data.id);
+  res.json(data);
+}));
+app.delete('/api/admin/customers/:id', requireAuth, requireOwner, asyncRoute(async (req, res) => {
+  const id=String(req.params.id || '');
+  const deletion=await performDeletion(req,'customer',id,String(req.body?.alasan || '').trim());
+  if(deletion.error) return fail(res,deletion.error);
+  if(deletion.message) return res.status(403).json({message:deletion.message});
+  if(deletion.missing) return res.status(404).json({message:'Pelanggan tidak ditemukan.'});
+  res.json({deleted:true});
+}));
+app.delete('/api/admin/customers', requireAuth, requireOwner, asyncRoute(async (req, res) => {
   const name = String(req.query.name || '').trim();
   const phone = String(req.query.phone ?? '').trim();
   if (!name) return res.status(400).json({ message: 'Nama pelanggan wajib diisi.' });
@@ -383,6 +506,49 @@ app.delete('/api/admin/customers', requireAuth, requireAdmin, asyncRoute(async (
     if (auditError) return fail(res,auditError);
   }
   res.json({ deleted: (data || []).length });
+}));
+
+app.post('/api/admin/delete-requests', requireAuth, requireAdmin, asyncRoute(async (req,res) => {
+  if (req.profile.role !== 'admin') return res.status(403).json({message:'Permintaan penghapusan hanya tersedia untuk admin.'});
+  const type=String(req.body?.entity_type || ''), id=String(req.body?.target_id || ''), reason=String(req.body?.alasan || '').trim();
+  if(!['order','customer','service','expense','attendance'].includes(type) || !id || !reason) return res.status(400).json({message:'Jenis data, ID, dan alasan permintaan wajib diisi.'});
+  const {data:target,error:readError}=await readDeleteTarget(type,id);
+  if(readError) return fail(res,readError);
+  if(!target) return res.status(404).json({message:'Data yang diminta untuk dihapus tidak ditemukan.'});
+  const label=type==='order' ? `${target.order_code} · ${target.customer_name}` : type==='customer' ? `${target.nama} · ${target.no_hp || 'tanpa nomor'}` : type==='service' ? target.name : type==='expense' ? `${target.kategori} · ${target.keterangan} · Rp ${target.jumlah}` : `${target.karyawan?.nama || 'Karyawan'} · ${target.tanggal}`;
+  const {data,error}=await adminDb.from('delete_requests').insert({entity_type:type,target_id:id,target_label:label,alasan:reason,snapshot:target,diminta_oleh:req.user.id,diminta_nama:String(req.profile?.full_name || req.user.email || '')}).select().single();
+  if(error?.code==='23505') return res.status(409).json({message:'Permintaan hapus untuk data ini masih menunggu keputusan owner.'});
+  if(error) return fail(res,error);
+  const auditError=await writeAudit(req,'Permintaan hapus','delete_requests',data.id,null,data,`${type}: ${label} · ${reason}`);
+  if(auditError) return fail(res,auditError);
+  res.status(201).json(data);
+}));
+app.get('/api/owner/delete-requests', requireAuth, requireOwner, asyncRoute(async (_req,res) => {
+  const {data,error}=await adminDb.from('delete_requests').select('*').eq('status','Menunggu persetujuan').order('dibuat_pada',{ascending:false});
+  if(error) return fail(res,error);
+  res.json(data || []);
+}));
+app.patch('/api/owner/delete-requests/:id', requireAuth, requireOwner, asyncRoute(async (req,res) => {
+  const decision=req.body?.decision, reason=String(req.body?.alasan || req.body?.alasan_penolakan || '').trim();
+  if(!['approve','reject'].includes(decision)) return res.status(400).json({message:'Pilih setujui atau tolak.'});
+  if(decision==='reject' && !reason) return res.status(400).json({message:'Alasan penolakan wajib diisi.'});
+  const {data:request,error:readError}=await adminDb.from('delete_requests').select('*').eq('id',req.params.id).eq('status','Menunggu persetujuan').maybeSingle();
+  if(readError) return fail(res,readError);
+  if(!request) return res.status(404).json({message:'Permintaan tidak ditemukan atau sudah diputuskan.'});
+  if(decision==='approve') {
+    if(request.entity_type==='order' && request.snapshot?.status_pembayaran==='Lunas' && !reason) return res.status(400).json({message:'Alasan owner wajib diisi untuk menghapus order Lunas.'});
+    const result=await performDeletion(req,request.entity_type,request.target_id,reason || request.alasan);
+    if(result.error) return fail(res,result.error);
+    if(result.missing) return res.status(404).json({message:'Data target sudah tidak tersedia.'});
+    if(result.message) return res.status(409).json({message:result.message});
+  }
+  const status=decision==='approve'?'Disetujui':'Ditolak';
+  const {data,error}=await adminDb.from('delete_requests').update({status,diputuskan_oleh:req.user.id,alasan_penolakan:decision==='reject'?reason:'',diputuskan_pada:new Date().toISOString()}).eq('id',request.id).eq('status','Menunggu persetujuan').select().maybeSingle();
+  if(error) return fail(res,error);
+  if(!data) return res.status(409).json({message:'Permintaan sudah diputuskan oleh pengguna lain.'});
+  const auditError=await writeAudit(req,decision==='approve'?'Setujui permintaan hapus':'Tolak permintaan hapus','delete_requests',data.id,request,data,reason || request.alasan);
+  if(auditError) return fail(res,auditError);
+  res.json(data);
 }));
 
 const loadShopSettings = async () => {
@@ -573,6 +739,25 @@ app.get('/api/owner/employees/:id/attendance-count', requireAuth, requireOwner, 
   if (error) return fail(res, error);
   res.json({ count: count || 0 });
 }));
+
+app.get('/api/owner/employees/:id/attendance-detail', requireAuth, requireOwner, asyncRoute(async (req, res) => {
+  const month = /^\d{4}-\d{2}$/.test(String(req.query.month || '')) ? String(req.query.month) : new Date().toISOString().slice(0, 7);
+  const [year, monthNumber] = month.split('-').map(Number);
+  const start = `${month}-01`;
+  const end = new Date(Date.UTC(year, monthNumber, 0)).toISOString().slice(0, 10);
+  const { data: employee, error: employeeError } = await adminDb.from('karyawan').select('id,nama').eq('id', req.params.id).maybeSingle();
+  if (employeeError) throw employeeError;
+  if (!employee) return res.status(404).json({ message: 'Karyawan tidak ditemukan.' });
+  const { data, error } = await adminDb.from('absensi').select('*').eq('karyawan_id', req.params.id).gte('tanggal', start).lte('tanggal', end).order('tanggal');
+  if (error) throw error;
+  const byDate = new Map((data || []).map(row => [row.tanggal, row]));
+  const days = Array.from({ length: Number(end.slice(-2)) }, (_, i) => {
+    const date = `${month}-${String(i + 1).padStart(2, '0')}`;
+    const row = byDate.get(date);
+    return { tanggal: date, status: row?.status || 'Tanpa keterangan', jam_masuk: row?.jam_masuk || null, jam_pulang: row?.jam_pulang || null, status_verifikasi: row?.status_verifikasi || (row?.status === 'Ditolak' ? 'Ditolak' : row ? 'Terverifikasi' : '—'), ...(row || {}) };
+  });
+  res.json({ employee, month, days });
+}));
 app.post('/api/owner/employees', requireAuth, requireOwner, asyncRoute(async (req, res) => {
   const body = req.body || {};
   const pin = String(body.pin || '');
@@ -665,6 +850,24 @@ app.get('/api/attendance/today', requireEmployee, asyncRoute(async (req, res) =>
     return fail(res, error);
   }
 }));
+app.get('/api/attendance/history', requireEmployee, asyncRoute(async (req,res) => {
+  const month=String(req.query.month || jakartaDate().slice(0,7));
+  if(!/^\d{4}-\d{2}$/.test(month)) return res.status(400).json({message:'Bulan riwayat tidak valid.'});
+  const [year,monthNumber]=month.split('-').map(Number), start=`${month}-01`, end=new Date(Date.UTC(year,monthNumber,0)).toISOString().slice(0,10);
+  const [{data:rows,error},settings]=await Promise.all([
+    adminDb.from('absensi').select('id,tanggal,jam_masuk,jam_pulang,status,jenis_pengajuan,keterangan,diverifikasi_oleh').eq('karyawan_id',req.employee.id).gte('tanggal',start).lte('tanggal',end).order('tanggal',{ascending:false}),
+    loadShopSettings()
+  ]);
+  if(error) return fail(res,error);
+  const scheduled=String(settings.jam_masuk || '07:00').slice(0,5);
+  const result=(rows || []).map(row=>{
+    const actual=row.jam_masuk ? jakartaClock(new Date(row.jam_masuk)) : null;
+    const [sh,sm]=scheduled.split(':').map(Number), [ah,am]=(actual || '00:00').split(':').map(Number);
+    return {...row, terlambat_menit:actual && actual>scheduled ? Math.max(0,ah*60+am-sh*60-sm) : 0,
+      status_verifikasi:row.status==='Menunggu verifikasi'?'Menunggu verifikasi':row.status==='Perlu ditinjau'?'Perlu ditinjau':row.diverifikasi_oleh?'Diverifikasi':'Otomatis'};
+  });
+  res.json(result);
+}));
 const checkAttendanceEvent = async (req, slot) => {
   const date = jakartaDate(), now = new Date(), photoField = slot === 'masuk' ? 'foto_masuk_url' : 'foto_pulang_url';
   const photo = await uploadAttendanceImage(req.employee.id, date, slot, req.body?.foto);
@@ -708,9 +911,16 @@ app.post('/api/attendance/request', requireEmployee, asyncRoute(async (req, res)
   const type = req.body?.jenis_pengajuan;
   if (!['Sakit','Izin'].includes(type)) return res.status(400).json({ message: 'Pilih pengajuan Sakit atau Izin.' });
   const date = jakartaDate();
+  const {data:existing,error:existingError}=await adminDb.from('absensi').select('*').eq('karyawan_id',req.employee.id).eq('tanggal',date).maybeSingle();
+  if(existingError) return fail(res,existingError);
+  if(existing && existing.status!=='Ditolak') return res.status(409).json({message:'Absensi hari ini sudah ada atau masih menunggu keputusan owner.'});
   const proof = await uploadAttendanceImage(req.employee.id, date, 'pengajuan', req.body?.bukti);
   if (proof.error) return res.status(400).json({ message: proof.error });
-  const { data, error } = await adminDb.from('absensi').insert({ karyawan_id: req.employee.id, tanggal: date, status: 'Menunggu verifikasi', jenis_pengajuan: type, bukti_pengajuan_url: proof.path, keterangan: String(req.body?.keterangan || '').trim() }).select().single();
+  if(existing?.bukti_pengajuan_url) await adminDb.storage.from('attendance-private').remove([existing.bukti_pengajuan_url]);
+  const payload={status:'Menunggu verifikasi',jenis_pengajuan:type,bukti_pengajuan_url:proof.path,diverifikasi_oleh:null,keterangan:String(req.body?.keterangan || '').trim()};
+  const { data, error } = existing
+    ? await adminDb.from('absensi').update(payload).eq('id',existing.id).select().single()
+    : await adminDb.from('absensi').insert({karyawan_id:req.employee.id,tanggal:date,...payload}).select().single();
   if (error?.code === '23505') return res.status(409).json({ message: 'Absensi hari ini sudah ada atau masih menunggu keputusan owner.' });
   if (error) return fail(res, error);
   res.status(201).json(data);

@@ -12,8 +12,8 @@ import { LoginPageComponent } from './login/login-page.component';
 import { AdminDashboardComponent } from './dashboard/admin-dashboard.component';
 import { AttendancePageComponent } from './attendance/attendance-page.component';
 
-type ServiceItem = { id?: string; name: string; description: string; icon?: string; price_per_kg: number; estimated_hours?: number };
-type Order = { id: string; order_code: string; customer_name: string; customer_phone?: string; service_name: string; weight_kg: number; total_price: number; diskon?: number; metode_pembayaran?: string | null; status: string; status_pembayaran?: 'Belum Lunas' | 'Lunas'; paymentBusy?: boolean; created_at: string; notes?: string };
+type ServiceItem = { id?: string; name: string; description: string; icon?: string; price_per_kg: number; price_per_unit?: number; pricing_type?: 'kg'|'unit'; estimated_hours?: number };
+type Order = { id: string; order_code: string; customer_name: string; customer_phone?: string; customer_id?: string|null; service_name: string; pricing_type?: 'kg'|'unit'; weight_kg: number; total_price: number; diskon?: number; metode_pembayaran?: string | null; status: string; status_pembayaran?: 'Belum Lunas' | 'Lunas'; paymentBusy?: boolean; created_at: string; updated_at?: string; tracking_token?: string; order_items?: any[]; items?: any[]; notes?: string };
 type ReportBucket = { key: string; label: string; fullLabel: string; orders: number; revenue: number; cancelled: number };
 
 @Component({
@@ -26,7 +26,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   private api = inject(ApiService);
   private router = inject(Router);
   private printer = inject(PrinterService);
-  view: 'landing' | 'login' | 'dashboard' | 'attendance' = 'landing';
+  view: 'landing' | 'login' | 'dashboard' | 'attendance' | 'tracking' = 'landing';
   role: 'owner' | 'admin' | null = null;
   fullName = '';
   today = new Date();
@@ -95,7 +95,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   newlyCreatedOrder: Order | null = null;
   showReceiptConfirmation = false;
   showOrderModal = false;
-  newOrder = { customer_name:'', customer_phone:'', service_name:'Cuci Setrika', weight_kg:1, diskon:0, notes:'' };
+  newOrder: any = { customer_name:'', customer_phone:'', customer_id:null, service_name:'Cuci Setrika', pricing_type:'kg', weight_kg:1, diskon:0, notes:'', items:[{nama_item:'',jumlah:1,catatan:''}] };
   newService = { name:'', description:'', icon:'fa-shirt', price_per_kg:7000, estimated_hours:24 };
   financeMode: 'day' | 'month' = 'day';
   financeDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
@@ -120,6 +120,12 @@ export class AppComponent implements OnInit, AfterViewInit {
   sequenceGaps: string[] = [];
   reconciliation: any = { expected: 0, deposited: 0, confirmed: 0, pending: 0, difference: 0, deposits: [] };
   depositDraft: any = { tanggal: this.financeDate, jumlah: null };
+  deleteRequestRows: any[] = [];
+  attendanceDetail: any = null;
+  attendanceDetailEmployeeId = '';
+  attendanceDetailMonth = this.financeDate.slice(0,7);
+  customerDraft: any = { nama: '', no_hp: '' };
+  editingCustomerId: string | null = null;
 
   ngOnInit() {
     let saved: string | null = null;
@@ -151,11 +157,14 @@ export class AppComponent implements OnInit, AfterViewInit {
     const path = this.router.url.split('?')[0].replace(/\/$/, '') || '/';
     if (path === '/login') { this.view='login'; return; }
     if (path === '/absensi-karyawan') { this.view='attendance'; return; }
+    if (/^\/lacak\/[a-f0-9]{48}$/i.test(path)) { this.view='tracking'; return; }
+    const employeeAttendance = path.match(/^\/karyawan\/([^/]+)\/absensi$/);
+    if (employeeAttendance) { this.view='dashboard'; this.tab='employee-detail'; if(this.role==='owner') this.loadEmployeeAttendanceDetail(employeeAttendance[1]); return; }
     if (path === '/' || path === '/lacak') { this.view='landing'; if (path==='/lacak') window.setTimeout(() => document.getElementById('track')?.scrollIntoView({behavior:'smooth'})); return; }
     const tabs: Record<string,string> = {'/dashboard':'overview','/pesanan':'orders','/pelanggan':'customers','/layanan':'services','/keuangan':'finance','/absensi':'attendance','/karyawan':'employees','/laporan':'reports','/pengaturan':'settings','/jejak-audit':'audit','/rekonsiliasi-kas':'cash-reconciliation','/pengeluaran':'expense-request','/setoran':'deposit'};
     if (tabs[path]) { this.view='dashboard'; this.tab=tabs[path]; if (this.role) { this.loadDashboard(); this.changeTabData(this.tab); } }
   }
-  private changeTabData(tab: string) { if(tab==='finance') this.loadFinance(); if(tab==='employees') this.loadEmployees(); if(tab==='attendance') this.loadAttendance(); if(tab==='settings') this.loadOwnerSettings(); if(tab==='audit') this.loadAuditLogs(); if(tab==='reports') this.loadSequenceGaps(); if(tab==='cash-reconciliation') this.loadCashReconciliation(); }
+  private changeTabData(tab: string) { if(tab==='finance') this.loadFinance(); if(tab==='employees') this.loadEmployees(); if(tab==='attendance') this.loadAttendance(); if(tab==='settings') this.loadOwnerSettings(); if(tab==='audit') this.loadAuditLogs(); if(tab==='reports') this.loadSequenceGaps(); if(tab==='cash-reconciliation') this.loadCashReconciliation(); if(tab==='delete-requests') this.loadDeleteRequests(); }
   ngAfterViewInit() {
     this.initLandingMotion();
     window.requestAnimationFrame(() => this.playHeroVideo());
@@ -248,7 +257,8 @@ export class AppComponent implements OnInit, AfterViewInit {
     const from = this.filterDate ? new Date(`${this.filterDate}T00:00:00`) : null;
     const to = this.filterDate ? new Date(`${this.filterDate}T23:59:59.999`) : null;
     this.filteredOrders=this.orders.filter(o => {
-      if (this.orderFilter !== 'Semua' && o.status !== this.orderFilter) return false;
+      if (this.orderFilter === 'Siap >3 hari') { if (o.status !== 'Selesai' || Date.now()-new Date(o.updated_at || o.created_at).getTime() <= 3*86400000) return false; }
+      else if (this.orderFilter !== 'Semua' && o.status !== this.orderFilter) return false;
       if (q && !(o.order_code?.toLowerCase().includes(q) || o.customer_name?.toLowerCase().includes(q))) return false;
       if (from || to) {
         const d = new Date(o.created_at);
@@ -258,10 +268,26 @@ export class AppComponent implements OnInit, AfterViewInit {
       return true;
     });
   }
+  addOrderItem(target: any) { target.items = [...(target.items || []), {nama_item:'',jumlah:1,catatan:''}]; }
+  removeOrderItem(target: any, index: number) { if ((target.items || []).length > 1) target.items.splice(index,1); }
+  setOrderService(target: any, name: string) { const service=this.services.find(item=>item.name===name); target.service_name=name; target.pricing_type=service?.pricing_type || 'kg'; }
+  selectCustomerName(target: any) { const customer=this.customers.find(row=>(row.nama || row.customer_name)===target.customer_name); if(customer){target.customer_id=customer.id;target.customer_phone=customer.no_hp || customer.customer_phone || '';} }
+  orderItems(order: any) { return order.order_items || order.items || []; }
+  orderItemSummary(order: any) { return this.orderItems(order).map((item:any)=>`${item.nama_item} x${item.jumlah}${item.catatan ? ` (${item.catatan})` : ''}`).join(', '); }
+  whatsappUrl(order: any, reminder = false) {
+    const digits=String(order.customer_phone || '').replace(/\D/g,''); const normalized=digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+    if (normalized.length < 9 || normalized.length > 15 || !order.tracking_token) return '';
+    const link=`${window.location.origin}/lacak/${order.tracking_token}`, pcs=this.orderItems(order).reduce((sum:number,item:any)=>sum+Number(item.jumlah || 0),0);
+    const base=`Halo ${order.customer_name}, `; let message='';
+    if (reminder) message=`${base}cucian nota ${order.order_code} sudah siap sejak ${new Date(order.updated_at || order.created_at).toLocaleDateString('id-ID')} dan belum diambil. Mohon segera diambil ya, terima kasih.`;
+    else if (order.status==='Selesai') message=`${base}cucianmu dengan nota ${order.order_code} sudah selesai dan siap diambil di Sky Laundry Rasau Jaya. Total Rp${Number(order.total_price).toLocaleString('id-ID')}. Terima kasih.`;
+    else message=`Halo ${order.customer_name}, terima kasih sudah laundry di Sky Laundry. Nota ${order.order_code}: ${order.service_name} ${order.weight_kg || 0}kg. Rincian: ${this.orderItemSummary(order)} (total ${pcs} pcs). Total Rp${Number(order.total_price).toLocaleString('id-ID')}. Status bayar: ${order.status_pembayaran || 'Belum Lunas'}. Lacak cucian: ${link}`;
+    return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
+  }
   clearDateRange() { this.filterDate = ''; this.applyFilter(); }
   changeTab(tab: string) {
     const adminTabs = ['overview', 'orders', 'customers', 'services', 'settings', 'expense-request', 'deposit'];
-    const ownerTabs = [...adminTabs, 'reports', 'finance', 'attendance', 'employees', 'audit', 'cash-reconciliation'];
+    const ownerTabs = [...adminTabs, 'reports', 'finance', 'attendance', 'employees', 'audit', 'cash-reconciliation', 'delete-requests'];
     if (!(this.role === 'owner' ? ownerTabs : adminTabs).includes(tab)) {
       this.tab = 'overview';
       this.mobileMenu = false;
@@ -274,6 +300,15 @@ export class AppComponent implements OnInit, AfterViewInit {
     const path = paths[tab] || '/dashboard';
     if (this.router.url.split('?')[0] === path) this.changeTabData(tab);
     else void this.router.navigateByUrl(path);
+  }
+  loadDeleteRequests() { if (this.role === 'owner') this.api.deleteRequests().subscribe({ next: rows => this.deleteRequestRows=rows || [], error: e => this.notify(e.error?.message || 'Antrean penghapusan gagal dimuat.', true) }); }
+  loadEmployeeAttendanceDetail(id: string) { this.attendanceDetailEmployeeId=id; this.api.employeeAttendanceDetail(id,this.attendanceDetailMonth).subscribe({next:data=>this.attendanceDetail=data,error:e=>this.notify(e.error?.message || 'Detail absensi gagal dimuat.',true)}); }
+  openEmployeeAttendance(employee: any) { this.attendanceDetailMonth=this.attendanceMonth; void this.router.navigateByUrl(`/karyawan/${employee.id}/absensi`); this.loadEmployeeAttendanceDetail(employee.id); }
+  changeAttendanceDetailMonth(month: string) { this.attendanceDetailMonth=month; if(this.attendanceDetailEmployeeId) this.loadEmployeeAttendanceDetail(this.attendanceDetailEmployeeId); }
+  decideDeleteRequest(row: any, decision: 'approve'|'reject') {
+    const run = (reason = '') => this.api.decideDeleteRequest(row.id, decision, reason).subscribe({ next: () => { this.loadDeleteRequests(); this.loadDashboard(); this.notify(decision === 'approve' ? 'Penghapusan disetujui dan dijalankan.' : 'Permintaan penghapusan ditolak.'); }, error: e => this.notify(e.error?.message || 'Keputusan penghapusan gagal.', true) });
+    if (decision === 'reject') this.dialog={title:`Tolak penghapusan ${row.target_label}`,message:'Tuliskan alasan penolakan.',reason:'',reasonRequired:true,confirm:()=>run(this.dialog?.reason || '')};
+    else { const paidOrder=row.entity_type==='order' && row.snapshot?.status_pembayaran==='Lunas'; this.dialog={title:`Setujui penghapusan ${row.target_label}`,message:paidOrder?'Masukkan alasan owner untuk menghapus pesanan Lunas.':'Data akan dihapus dan dicatat dalam Jejak Audit.',reason:paidOrder?'':undefined,reasonRequired:paidOrder,confirm:()=>run(this.dialog?.reason || '')}; }
   }
   loadFinance() {
     if (this.role !== 'owner') return;
@@ -429,7 +464,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   createOrder() {
     this.busy=true;
     this.api.createOrder(this.newOrder).subscribe({
-      next: order => { this.orders.unshift(order); this.applyFilter(); this.showOrderModal=false; this.busy=false; this.newOrder={customer_name:'',customer_phone:'',service_name:'Cuci Setrika',weight_kg:1,diskon:0,notes:''}; this.newlyCreatedOrder=order; this.showReceiptConfirmation=true; this.loadDashboard(); this.notify('Pesanan berhasil dibuat.'); },
+      next: order => { this.orders.unshift(order); this.applyFilter(); this.showOrderModal=false; this.busy=false; this.newOrder={customer_name:'',customer_phone:'',customer_id:null,service_name:this.services[0]?.name || '',pricing_type:'kg',weight_kg:1,diskon:0,notes:'',items:[{nama_item:'',jumlah:1,catatan:''}]}; this.newlyCreatedOrder=order; this.showReceiptConfirmation=true; this.loadDashboard(); this.notify('Pesanan berhasil dibuat.'); },
       error: e => { this.busy=false; this.notify(e.error?.message || 'Gagal membuat pesanan.', true); }
     });
   }
@@ -525,7 +560,7 @@ export class AppComponent implements OnInit, AfterViewInit {
 
   /* ---------- Pesanan: edit & hapus ---------- */
   openEditOrder(order: Order) {
-    this.editingOrder = { ...order, weight_kg: Number(order.weight_kg) };
+    this.editingOrder = { ...order, weight_kg: Number(order.weight_kg), items: this.orderItems(order).map((item:any)=>({...item})) };
     this.showOrderModal = false;
   }
   saveEditOrder() {
@@ -542,6 +577,7 @@ export class AppComponent implements OnInit, AfterViewInit {
       weight_kg: Number(o.weight_kg),
       diskon: Number(o.diskon || 0),
       notes: o.notes || ''
+      ,items:o.items || []
     }).subscribe({
       next: updated => {
         this.orders = this.orders.map(x => x.id === updated.id ? updated : x);
@@ -553,6 +589,7 @@ export class AppComponent implements OnInit, AfterViewInit {
     });
   }
   deleteOrder(order: Order) {
+    if (this.role === 'admin') { this.dialog={title:`Minta hapus pesanan ${order.order_code}`,message:`Permintaan akan dikirim ke owner untuk pesanan ${order.customer_name}.`,reason:'',reasonRequired:true,confirm:()=>this.api.deleteRequest('order',order.id,this.dialog?.reason || '').subscribe({next:()=>this.notify('Permintaan hapus masuk antrean owner.'),error:e=>this.notify(e.error?.message || 'Permintaan gagal.',true)})}; return; }
     const required = order.status_pembayaran === 'Lunas';
     this.dialog = { title: `Hapus pesanan ${order.order_code}`, message: `Hapus pesanan milik ${order.customer_name}?`, reason: '', reasonRequired: required, confirm: () => this.api.deleteOrder(order.id, this.dialog?.reason || '').subscribe({
       next: () => {
@@ -602,11 +639,14 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
   /* ---------- Pelanggan: hapus data ---------- */
   deleteCustomer(customer: any) {
-    this.dialog = { title: `Hapus pelanggan ${customer.customer_name}`, message: 'Seluruh riwayat pesanannya ikut dihapus.', confirm: () => this.api.deleteCustomer(customer.customer_name, customer.customer_phone || '').subscribe({
+    if (this.role === 'admin') { this.dialog={title:`Minta hapus pelanggan ${customer.nama || customer.customer_name}`,message:'Owner akan meninjau permintaan ini.',reason:'',reasonRequired:true,confirm:()=>this.api.deleteRequest('customer',customer.id,this.dialog?.reason || '').subscribe({next:()=>this.notify('Permintaan hapus masuk antrean owner.'),error:e=>this.notify(e.error?.message || 'Permintaan gagal.',true)})}; return; }
+    this.dialog = { title: `Hapus pelanggan ${customer.nama || customer.customer_name}`, message: 'Seluruh riwayat pesanannya ikut dihapus.', confirm: () => this.api.deleteCustomerById(customer.id).subscribe({
       next: res => { this.notify(`${res.deleted} pesanan ${customer.customer_name} dihapus.`); this.loadDashboard(); },
       error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Gagal menghapus pelanggan.', true)
     }) };
   }
+  editCustomer(customer: any) { this.editingCustomerId=customer.id; this.customerDraft={nama:customer.nama || customer.customer_name || '',no_hp:customer.no_hp || customer.customer_phone || ''}; }
+  saveCustomer() { this.api.saveCustomer(this.customerDraft,this.editingCustomerId || undefined).subscribe({next:()=>{this.customerDraft={nama:'',no_hp:''};this.editingCustomerId=null;this.api.customers().subscribe({next:rows=>this.customers=rows || []});this.notify('Data pelanggan tersimpan.');},error:e=>this.notify(e.error?.message || 'Data pelanggan gagal disimpan.',true)}); }
 
   /* ---------- Layanan: edit & hapus ---------- */
   openEditService(service: ServiceItem) { if (this.role === 'owner') this.editingService = { ...service }; }
@@ -633,8 +673,8 @@ export class AppComponent implements OnInit, AfterViewInit {
     });
   }
   deleteService(service: ServiceItem) {
-    if (this.role !== 'owner') return;
     if (!service.id) return;
+    if (this.role === 'admin') { this.dialog={title:`Minta hapus layanan ${service.name}`,message:'Owner akan meninjau permintaan ini.',reason:'',reasonRequired:true,confirm:()=>this.api.deleteRequest('service',service.id!,this.dialog?.reason || '').subscribe({next:()=>this.notify('Permintaan hapus masuk antrean owner.'),error:e=>this.notify(e.error?.message || 'Permintaan gagal.',true)})}; return; }
     this.dialog = { title: `Hapus layanan ${service.name}`, message: 'Layanan akan hilang dari katalog dan tidak dapat dipilih pada pesanan baru.', confirm: () => this.api.deleteService(service.id!).subscribe({
       next: () => {
         this.services = this.services.filter(x => x.id !== service.id);
