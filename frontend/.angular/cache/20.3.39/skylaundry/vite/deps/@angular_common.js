@@ -91,7 +91,7 @@ import {
   provideNetlifyLoader,
   registerLocaleData,
   setRootDomAdapter
-} from "./chunk-X3FCB3KO.js";
+} from "./chunk-AZSONT6Z.js";
 import {
   XhrFactory,
   parseCookieValue
@@ -99,7 +99,8 @@ import {
 import {
   DOCUMENT,
   IMAGE_CONFIG
-} from "./chunk-EOZKSR4E.js";
+} from "./chunk-LBYP6ZDG.js";
+import "./chunk-RSS3ODKE.js";
 import "./chunk-I6DCS273.js";
 export {
   APP_BASE_HREF,

@@ -1,5 +1,9 @@
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { AfterViewInit, Component, OnInit, inject } from '@angular/core';
+import { Router, RouterOutlet } from '@angular/router';
+import { NavigationEnd } from '@angular/router';
+import { filter } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from './core/api.service';
 import { PrinterConnectionStatus, PrinterService } from './core/printer.service';
@@ -15,11 +19,12 @@ type ReportBucket = { key: string; label: string; fullLabel: string; orders: num
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, HomePageComponent, LoginPageComponent, AdminDashboardComponent, AttendancePageComponent],
+  imports: [CommonModule, FormsModule, RouterOutlet, HomePageComponent, LoginPageComponent, AdminDashboardComponent, AttendancePageComponent],
   templateUrl: './app.component.html'
 })
 export class AppComponent implements OnInit, AfterViewInit {
   private api = inject(ApiService);
+  private router = inject(Router);
   private printer = inject(PrinterService);
   view: 'landing' | 'login' | 'dashboard' | 'attendance' = 'landing';
   role: 'owner' | 'admin' | null = null;
@@ -29,12 +34,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   mobileMenu = false;
   toast = '';
   toastError = false;
-  services: ServiceItem[] = [
-    {name:'Cuci Kering', description:'Cocok untuk pakaian sehari-hari.', icon:'fa-shirt', price_per_kg:7000},
-    {name:'Cuci Setrika', description:'Pakaian bersih dan rapi.', icon:'fa-jug-detergent', price_per_kg:10000},
-    {name:'Setrika Saja', description:'Untuk pakaian yang sudah dicuci.', icon:'fa-box', price_per_kg:5000},
-    {name:'Laundry Express', description:'Selesai dalam estimasi 3 jam.', icon:'fa-stopwatch', price_per_kg:15000}
-  ];
+  services: ServiceItem[] = [];
   serviceIcons = [
     { value: 'fa-shirt', label: 'Pakaian' },
     { value: 'fa-jug-detergent', label: 'Mesin cuci' },
@@ -48,6 +48,18 @@ export class AppComponent implements OnInit, AfterViewInit {
   orders: Order[] = [];
   customers: any[] = [];
   report: any = {total_orders:0,processing_orders:0,completed_orders:0,revenue:0};
+  dashboardLoading = false;
+  financeLoading = false;
+  employeesLoading = false;
+  auditLoading = false;
+  reportsLoading = false;
+  reportDataLoading = false;
+  servicesLoading = true;
+  paymentMethodDraft: 'Cash'|'Transfer'|'EDC'|'QRIS'|'' = '';
+  paymentOrder: Order | null = null;
+  dialog: { title: string; message: string; reason?: string; reasonRequired?: boolean; confirm: () => void } | null = null;
+  pendingReviewExpense: any = null;
+  expenseReviewReason = '';
   filteredOrders: Order[] = [];
   orderFilter = 'Semua';
   adminSearch = '';
@@ -87,6 +99,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   newService = { name:'', description:'', icon:'fa-shirt', price_per_kg:7000, estimated_hours:24 };
   financeMode: 'day' | 'month' = 'day';
   financeDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  reconciliationDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
   finance: any = { income: [], expenses: [], total_income: 0, total_expense: 0, net: 0, categories: [] };
   expenseDraft: any = { tanggal: this.financeDate, kategori: 'Deterjen', keterangan: '', jumlah: null, bukti: '' };
   expenseCategories = ['Deterjen','Listrik','Gaji','Perawatan Mesin','Lain-lain'];
@@ -118,7 +131,31 @@ export class AppComponent implements OnInit, AfterViewInit {
       this.printerMessage = error instanceof Error ? error.message : 'Printer yang diizinkan tidak dapat disambungkan kembali.';
     });
     this.loadServices();
+    this.router.events.pipe(filter(event => event instanceof NavigationEnd)).subscribe(() => this.applyRoute());
+    this.restoreSession();
   }
+  private restoreSession() {
+    const token = localStorage.getItem('freshlaundy_token');
+    if (!token) { this.applyRoute(); return; }
+    this.api.me().subscribe({
+      next: result => this.setUser(result.user),
+      error: (e: HttpErrorResponse) => {
+        if (e.status === 401 || e.status === 403) this.clearDashboardSession();
+        else { this.role = localStorage.getItem('freshlaundy_role') as 'owner'|'admin'|null; this.fullName = localStorage.getItem('freshlaundy_name') || ''; this.applyRoute(); }
+      }
+    });
+  }
+  private setUser(user: any) { this.role = user?.role || null; this.fullName = user?.full_name || user?.email || ''; localStorage.setItem('freshlaundy_role', this.role || ''); localStorage.setItem('freshlaundy_name', this.fullName); this.applyRoute(); }
+  private clearDashboardSession() { localStorage.removeItem('freshlaundy_token'); localStorage.removeItem('freshlaundy_refresh_token'); localStorage.removeItem('freshlaundy_role'); localStorage.removeItem('freshlaundy_name'); this.role=null; this.fullName=''; if (this.router.url !== '/login') void this.router.navigateByUrl('/login'); }
+  private applyRoute() {
+    const path = this.router.url.split('?')[0].replace(/\/$/, '') || '/';
+    if (path === '/login') { this.view='login'; return; }
+    if (path === '/absensi-karyawan') { this.view='attendance'; return; }
+    if (path === '/' || path === '/lacak') { this.view='landing'; if (path==='/lacak') window.setTimeout(() => document.getElementById('track')?.scrollIntoView({behavior:'smooth'})); return; }
+    const tabs: Record<string,string> = {'/dashboard':'overview','/pesanan':'orders','/pelanggan':'customers','/layanan':'services','/keuangan':'finance','/absensi':'attendance','/karyawan':'employees','/laporan':'reports','/pengaturan':'settings','/jejak-audit':'audit','/rekonsiliasi-kas':'cash-reconciliation','/pengeluaran':'expense-request','/setoran':'deposit'};
+    if (tabs[path]) { this.view='dashboard'; this.tab=tabs[path]; if (this.role) { this.loadDashboard(); this.changeTabData(this.tab); } }
+  }
+  private changeTabData(tab: string) { if(tab==='finance') this.loadFinance(); if(tab==='employees') this.loadEmployees(); if(tab==='attendance') this.loadAttendance(); if(tab==='settings') this.loadOwnerSettings(); if(tab==='audit') this.loadAuditLogs(); if(tab==='reports') this.loadSequenceGaps(); if(tab==='cash-reconciliation') this.loadCashReconciliation(); }
   ngAfterViewInit() {
     this.initLandingMotion();
     window.requestAnimationFrame(() => this.playHeroVideo());
@@ -160,7 +197,7 @@ export class AppComponent implements OnInit, AfterViewInit {
     }, { threshold: 0.12, rootMargin: '0px 0px -36px' });
     elements.forEach(element => observer.observe(element));
   }
-  loadServices() { this.api.services().subscribe({next: data => { if (data?.length) this.services = data; }}); }
+  loadServices() { this.servicesLoading = true; this.api.services().subscribe({next: data => { this.services = data || []; if (!this.services.some(service => service.name === this.newOrder.service_name)) this.newOrder.service_name = this.services[0]?.name || ''; this.servicesLoading = false; }, error: () => { this.servicesLoading = false; }}); }
   serviceIcon(service: ServiceItem) { return this.serviceIcons.some(icon => icon.value === service.icon) ? service.icon! : 'fa-shirt'; }
   notify(message: string, error = false) {
     this.toast = message; this.toastError = error;
@@ -172,10 +209,11 @@ export class AppComponent implements OnInit, AfterViewInit {
       this.notify('Silakan login owner atau admin terlebih dahulu.', true);
       return;
     }
+    const paths: Record<'landing'|'login'|'dashboard'|'attendance',string> = { landing: '/', login: '/login', dashboard: '/dashboard', attendance: '/absensi-karyawan' };
+    void this.router.navigateByUrl(paths[view]);
     this.view = view;
     this.mobileMenu = false;
-    if (view === 'dashboard') this.loadDashboard();
-    if (view === 'landing') window.setTimeout(() => { this.initLandingMotion(); this.playHeroVideo(); });
+    if (view === 'landing') { this.loadServices(); window.setTimeout(() => { this.initLandingMotion(); this.playHeroVideo(); }); }
     window.scrollTo({top:0,behavior:'smooth'});
   }
   login() {
@@ -185,7 +223,9 @@ export class AppComponent implements OnInit, AfterViewInit {
       next: result => {
         if (!['owner', 'admin'].includes(result.user?.role)) { this.busy = false; this.notify('Akun ini tidak memiliki akses dashboard.', true); return; }
         localStorage.setItem('freshlaundy_token', result.access_token);
+        if (result.refresh_token) localStorage.setItem('freshlaundy_refresh_token', result.refresh_token);
         localStorage.setItem('freshlaundy_role', result.user.role);
+        localStorage.setItem('freshlaundy_name', result.user.full_name || result.user.email);
         this.role = result.user.role;
         this.fullName = result.user.full_name || result.user.email;
         this.password=''; this.busy=false; this.go('dashboard'); this.notify('Login berhasil.');
@@ -193,12 +233,15 @@ export class AppComponent implements OnInit, AfterViewInit {
       error: (e: HttpErrorResponse) => { this.busy=false; this.notify(e.error?.message || 'Gagal login. Periksa konfigurasi API.', true); }
     });
   }
-  logout() { localStorage.removeItem('freshlaundy_token'); localStorage.removeItem('freshlaundy_role'); this.role = null; this.fullName = ''; this.go('landing'); this.notify('Anda telah keluar.'); }
+  logout() { localStorage.removeItem('freshlaundy_token'); localStorage.removeItem('freshlaundy_refresh_token'); localStorage.removeItem('freshlaundy_role'); localStorage.removeItem('freshlaundy_name'); this.expenseDraft = { tanggal: this.financeDate, kategori: 'Deterjen', keterangan: '', jumlah: null, bukti: '' }; this.role = null; this.fullName = ''; this.go('landing'); this.notify('Anda telah keluar.'); }
   loadDashboard() {
-    this.api.orders().subscribe({next: rows => { this.orders=rows; this.buildDashActivity(); this.applyFilter(); }, error: e => this.notify(e.error?.message || 'Tidak dapat memuat pesanan.', true)});
-    if (this.role === 'owner') this.api.reports().subscribe({next: r => { this.report = r; this.buildReportSeries(); }, error: () => {}});
+    this.dashboardLoading = true;
+    this.api.orders().subscribe({next: rows => { this.orders=rows; this.buildDashActivity(); this.applyFilter(); this.report = {...this.report, total_orders: rows.length, processing_orders: rows.filter(o => ['Diproses','Dicuci','Setrika'].includes(o.status)).length, completed_orders: rows.filter(o => ['Selesai','Diambil'].includes(o.status)).length, revenue: rows.filter(o => o.status_pembayaran === 'Lunas').reduce((sum,o) => sum + Number(o.total_price || 0),0)}; this.dashboardLoading=false; }, error: e => { this.dashboardLoading=false; this.notify(e.error?.message || 'Tidak dapat memuat pesanan.', true); }});
+    this.reportDataLoading = true;
+    this.api.reports().subscribe({next: r => { this.report = r; this.buildReportSeries(); this.reportDataLoading=false; }, error: () => { this.reportDataLoading=false; }});
     this.api.customers().subscribe({next: c => this.customers=c, error: () => {}});
-    this.api.adminServices().subscribe({next: s => { if(s?.length) this.services=s; }, error: () => {}});
+    this.servicesLoading = true;
+    this.api.adminServices().subscribe({next: s => { this.services=s || []; if (!this.services.some(service => service.name === this.newOrder.service_name)) this.newOrder.service_name = this.services[0]?.name || ''; this.servicesLoading=false; }, error: () => { this.servicesLoading=false; }});
   }
   applyFilter() {
     const q=this.adminSearch.trim().toLowerCase();
@@ -225,21 +268,19 @@ export class AppComponent implements OnInit, AfterViewInit {
       this.notify('Menu ini hanya dapat dibuka oleh owner.', true);
       return;
     }
+    if (this.tab !== tab) this.expenseDraft = { tanggal: this.financeDate, kategori: 'Deterjen', keterangan: '', jumlah: null, bukti: '' };
     this.tab=tab; this.mobileMenu=false;
-    if(tab==='orders') this.loadDashboard();
-    if(tab==='finance') this.loadFinance();
-    if(tab==='employees') this.loadEmployees();
-    if(tab==='attendance') this.loadAttendance();
-    if(tab==='settings') this.loadOwnerSettings();
-    if(tab==='audit') this.loadAuditLogs();
-    if(tab==='reports') this.loadSequenceGaps();
-    if(tab==='cash-reconciliation') this.loadCashReconciliation();
+    const paths: Record<string,string> = {overview:'/dashboard',orders:'/pesanan',customers:'/pelanggan',services:'/layanan',settings:'/pengaturan','expense-request':'/pengeluaran',deposit:'/setoran',finance:'/keuangan',attendance:'/absensi',employees:'/karyawan',reports:'/laporan',audit:'/jejak-audit','cash-reconciliation':'/rekonsiliasi-kas'};
+    const path = paths[tab] || '/dashboard';
+    if (this.router.url.split('?')[0] === path) this.changeTabData(tab);
+    else void this.router.navigateByUrl(path);
   }
   loadFinance() {
     if (this.role !== 'owner') return;
+    this.financeLoading = true;
     this.api.ownerFinance(this.financeMode, this.financeMode === 'day' ? this.financeDate : this.financeDate.slice(0, 7)).subscribe({
-      next: data => this.finance = data,
-      error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Laporan keuangan gagal dimuat.', true)
+      next: data => { this.finance = data; this.financeLoading=false; },
+      error: (e: HttpErrorResponse) => { this.financeLoading=false; this.notify(e.error?.message || 'Laporan keuangan gagal dimuat.', true); }
     });
   }
   onFinanceModeChange() {
@@ -249,19 +290,21 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
   loadAuditLogs() {
     if (this.role !== 'owner') return;
+    this.auditLoading = true;
     const filters = Object.fromEntries(Object.entries(this.auditFilters).filter(([, value]) => Boolean(value)));
-    this.api.auditLogs(filters).subscribe({ next: rows => this.auditRows = rows, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Jejak audit gagal dimuat.', true) });
+    this.api.auditLogs(filters).subscribe({ next: rows => { this.auditRows = rows; this.auditLoading=false; }, error: (e: HttpErrorResponse) => { this.auditLoading=false; this.notify(e.error?.message || 'Jejak audit gagal dimuat.', true); } });
   }
   loadSequenceGaps() {
     if (this.role !== 'owner') return;
+    this.reportsLoading = true;
     this.api.orderSequenceGaps(this.sequenceGapStart, this.sequenceGapEnd).subscribe({
-      next: result => this.sequenceGaps = result.missing || [],
-      error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Pemeriksaan nomor nota gagal.', true)
+      next: result => { this.sequenceGaps = result.missing || []; this.reportsLoading=false; },
+      error: (e: HttpErrorResponse) => { this.reportsLoading=false; this.notify(e.error?.message || 'Pemeriksaan nomor nota gagal.', true); }
     });
   }
   loadCashReconciliation() {
     if (this.role !== 'owner') return;
-    this.api.cashReconciliation(this.financeDate).subscribe({ next: data => this.reconciliation = data, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Rekonsiliasi kas gagal dimuat.', true) });
+    this.api.cashReconciliation(this.reconciliationDate).subscribe({ next: data => this.reconciliation = data, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Rekonsiliasi kas gagal dimuat.', true) });
   }
   saveCashDeposit() {
     this.api.createCashDeposit(this.depositDraft).subscribe({
@@ -295,19 +338,20 @@ export class AppComponent implements OnInit, AfterViewInit {
     }).catch(error => { this.notify(error.message, true); return ''; });
   }
   reviewExpense(expense: any, decision: 'approve'|'reject') {
-    const reason = decision === 'reject' ? String(window.prompt('Alasan penolakan pengeluaran:') || '').trim() : '';
-    if (decision === 'reject' && !reason) { this.notify('Alasan penolakan wajib diisi.', true); return; }
-    this.api.reviewExpense(expense.id, decision, reason).subscribe({ next: () => { this.loadFinance(); this.notify(decision === 'approve' ? 'Pengeluaran disetujui.' : 'Pengeluaran ditolak.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Persetujuan pengeluaran gagal.', true) });
+    if (decision === 'reject') { this.pendingReviewExpense = expense; this.expenseReviewReason = ''; return; }
+    this.submitExpenseReview(expense, decision, '');
   }
+  submitExpenseReview(expense: any, decision: 'approve'|'reject', reason: string) { this.api.reviewExpense(expense.id, decision, reason).subscribe({ next: () => { this.loadFinance(); this.notify(decision === 'approve' ? 'Pengeluaran disetujui.' : 'Pengeluaran ditolak.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Persetujuan pengeluaran gagal.', true) }); this.pendingReviewExpense = null; }
   editExpense(expense: any) { this.editingExpenseId = expense.id; this.expenseDraft = { ...expense, jumlah: Number(expense.jumlah), bukti: '' }; }
   cancelExpenseEdit() { this.editingExpenseId = null; this.expenseDraft = { tanggal: this.financeDate, kategori: 'Deterjen', keterangan: '', jumlah: null, bukti: '' }; }
   deleteExpense(expense: any) {
-    if (!window.confirm(`Hapus pengeluaran ${this.money(expense.jumlah)}?`)) return;
-    this.api.deleteExpense(expense.id).subscribe({ next: () => { this.loadFinance(); this.notify('Pengeluaran dihapus.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Pengeluaran gagal dihapus.', true) });
+    this.dialog = { title: 'Hapus pengeluaran', message: `Hapus pengeluaran ${this.money(expense.jumlah)}?`, confirm: () => this.api.deleteExpense(expense.id).subscribe({ next: () => { this.loadFinance(); this.notify('Pengeluaran dihapus.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Pengeluaran gagal dihapus.', true) }) };
   }
+  confirmDialog() { const current = this.dialog; if (!current) return; if (current.reasonRequired && !current.reason?.trim()) { this.notify('Alasan wajib diisi.', true); return; } current.confirm(); this.dialog = null; }
   loadEmployees() {
     if (this.role !== 'owner') return;
-    this.api.employees().subscribe({ next: rows => this.employeeRows = rows, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Data karyawan gagal dimuat.', true) });
+    this.employeesLoading = true;
+    this.api.employees().subscribe({ next: rows => { this.employeeRows = rows; this.employeesLoading=false; }, error: (e: HttpErrorResponse) => { this.employeesLoading=false; this.notify(e.error?.message || 'Data karyawan gagal dimuat.', true); } });
   }
   saveEmployee() {
     const request = this.editingEmployeeId
@@ -321,17 +365,14 @@ export class AppComponent implements OnInit, AfterViewInit {
   editEmployee(employee: any) { this.editingEmployeeId = employee.id; this.employeeDraft = { nama: employee.nama, jabatan: employee.jabatan, no_hp: employee.no_hp, pin: '' }; }
   cancelEmployeeEdit() { this.editingEmployeeId = null; this.employeeDraft = { nama: '', jabatan: '', no_hp: '', pin: '' }; }
   deactivateEmployee(employee: any) {
-    if (!window.confirm(`Nonaktifkan akun absensi ${employee.nama}?`)) return;
-    this.api.updateEmployee(employee.id, { aktif: false }).subscribe({ next: () => { this.loadEmployees(); this.notify('Akun karyawan dinonaktifkan.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Akun karyawan gagal dinonaktifkan.', true) });
+    this.dialog = { title: `Nonaktifkan ${employee.nama}`, message: 'Karyawan tidak dapat login absensi sampai diaktifkan kembali.', confirm: () => this.api.updateEmployee(employee.id, { aktif: false }).subscribe({ next: () => { this.loadEmployees(); this.notify('Akun karyawan dinonaktifkan.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Akun karyawan gagal dinonaktifkan.', true) }) };
   }
   deleteEmployee(employee: any) {
     if (this.role !== 'owner') return;
     this.api.employeeAttendanceCount(employee.id).subscribe({
       next: result => {
         const count = Number(result?.count || 0);
-        const message = `Hapus karyawan ${employee.nama}?\n\nJumlah catatan absensi: ${count}. Penghapusan karyawan juga menghapus seluruh catatan absensi miliknya.`;
-        if (!window.confirm(message)) return;
-        this.api.deleteEmployee(employee.id).subscribe({
+        this.dialog = { title: `Hapus karyawan ${employee.nama}`, message: `Jumlah catatan absensi: ${count}. Seluruh catatan absensi dan fotonya ikut dihapus.`, confirm: () => this.api.deleteEmployee(employee.id).subscribe({
           next: result => {
             this.employeeRows = this.employeeRows.filter(row => row.id !== employee.id);
             if (this.editingEmployeeId === employee.id) this.cancelEmployeeEdit();
@@ -339,7 +380,7 @@ export class AppComponent implements OnInit, AfterViewInit {
             this.notify(`Karyawan dihapus; ${result.attendanceDeleted || 0} catatan absensi ikut dihapus.`);
           },
           error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Karyawan gagal dihapus.', true)
-        });
+        }) };
       },
       error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Jumlah catatan absensi gagal dimuat; karyawan tidak dihapus.', true)
     });
@@ -361,11 +402,10 @@ export class AppComponent implements OnInit, AfterViewInit {
     const date = String(row.tanggal || '');
     const [year, month, day] = date.split('-');
     const formattedDate = year && month && day ? `${day}/${month}/${year}` : date;
-    if (!window.confirm(`Hapus catatan absensi ${employeeName} tanggal ${formattedDate}?`)) return;
-    this.api.deleteAttendance(row.id).subscribe({
+    this.dialog = { title: `Hapus absensi ${employeeName}`, message: `Hapus catatan tanggal ${formattedDate} dan foto selfie terkait?`, confirm: () => this.api.deleteAttendance(row.id).subscribe({
       next: () => { this.loadAttendance(); this.notify(`Catatan absensi ${employeeName} tanggal ${formattedDate} dihapus.`); },
       error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Catatan absensi gagal dihapus.', true)
-    });
+    }) };
   }
   saveManualAttendance() {
     this.api.addManualAttendance(this.manualAttendance).subscribe({ next: () => { this.loadAttendance(); this.notify('Absensi manual tersimpan.'); }, error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Absensi manual gagal disimpan.', true) });
@@ -436,25 +476,38 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.changeTab('settings');
   }
   updateStatus(order: Order, status: string) {
-    const reason = order.status_pembayaran === 'Lunas' && status === 'Dibatalkan' && this.role === 'owner'
-      ? String(window.prompt(`Alasan pembatalan order Lunas ${order.order_code}:`) || '').trim() : '';
-    if (order.status_pembayaran === 'Lunas' && status === 'Dibatalkan' && !reason) { this.notify('Alasan pembatalan wajib diisi.', true); return; }
+    if (order.status_pembayaran === 'Lunas' && status === 'Dibatalkan' && this.role === 'owner') {
+      this.dialog = { title: `Batalkan order Lunas ${order.order_code}`, message: 'Masukkan alasan pembatalan.', reason: '', reasonRequired: true, confirm: () => this.submitOrderStatus(order, status, this.dialog?.reason || '') };
+      return;
+    }
+    this.submitOrderStatus(order, status, '');
+  }
+  private submitOrderStatus(order: Order, status: string, reason: string) {
     this.api.updateStatus(order.id,status,reason).subscribe({
-      next: updated => { Object.assign(order,updated); this.applyFilter(); this.notify('Status pesanan diperbarui.'); },
+      next: updated => { Object.assign(order,updated); this.applyFilter(); this.loadDashboard(); this.notify('Status pesanan diperbarui.'); },
       error: e => this.notify(e.error?.message || 'Gagal memperbarui status.', true)
     });
   }
   updatePaymentStatus(order: Order, status: 'Belum Lunas' | 'Lunas') {
-    let method: string | null = null;
-    let reason = '';
     if (status === 'Lunas') {
-      const choice = String(window.prompt('Pilih metode pembayaran: Cash, Transfer, EDC, atau QRIS', order.metode_pembayaran || 'Cash') || '').trim();
-      if (!['Cash','Transfer','EDC','QRIS'].includes(choice)) { this.notify('Pilih Cash, Transfer, EDC, atau QRIS.', true); return; }
-      method = choice;
-    } else if (this.role === 'owner') {
-      reason = String(window.prompt(`Alasan pembatalan status Lunas ${order.order_code}:`) || '').trim();
-      if (!reason) { this.notify('Alasan pembatalan wajib diisi.', true); return; }
+      this.paymentOrder = order;
+      this.paymentMethodDraft = '';
+      return;
     }
+    if (this.role === 'owner') {
+      this.dialog = { title: `Batalkan status Lunas ${order.order_code}`, message: 'Masukkan alasan pembatalan pembayaran.', reason: '', reasonRequired: true, confirm: () => this.submitPaymentStatus(order, status, null, this.dialog?.reason || '') };
+      return;
+    }
+    this.submitPaymentStatus(order, status, null, '');
+  }
+  confirmPaymentMethod() {
+    const order = this.paymentOrder;
+    if (!order) return;
+    if (!this.paymentMethodDraft) { this.notify('Pilih metode pembayaran terlebih dahulu.', true); return; }
+    this.paymentOrder = null;
+    this.submitPaymentStatus(order, 'Lunas', this.paymentMethodDraft, '');
+  }
+  private submitPaymentStatus(order: Order, status: 'Belum Lunas' | 'Lunas', method: string | null, reason: string) {
     order.paymentBusy = true;
     this.api.updatePaymentStatus(order.id, status, method, reason).subscribe({
       next: updated => {
@@ -500,19 +553,15 @@ export class AppComponent implements OnInit, AfterViewInit {
     });
   }
   deleteOrder(order: Order) {
-    const reason = order.status_pembayaran === 'Lunas' && this.role === 'owner'
-      ? String(window.prompt(`Alasan menghapus order Lunas ${order.order_code}:`) || '').trim() : '';
-    if (order.status_pembayaran === 'Lunas' && !reason) { this.notify('Hanya owner dapat menghapus order Lunas dan alasannya wajib diisi.', true); return; }
-    const ok = window.confirm(`Hapus pesanan "${order.order_code}" milik ${order.customer_name}?\n\nData pesanan dihapus permanen dan tidak dapat dikembalikan.${reason ? `\nAlasan: ${reason}` : ''}`);
-    if (!ok) return;
-    this.api.deleteOrder(order.id,reason).subscribe({
+    const required = order.status_pembayaran === 'Lunas';
+    this.dialog = { title: `Hapus pesanan ${order.order_code}`, message: `Hapus pesanan milik ${order.customer_name}?`, reason: '', reasonRequired: required, confirm: () => this.api.deleteOrder(order.id, this.dialog?.reason || '').subscribe({
       next: () => {
         this.orders = this.orders.filter(x => x.id !== order.id);
         this.applyFilter(); this.loadDashboard();
         this.notify('Pesanan dihapus.');
       },
       error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Gagal menghapus pesanan.', true)
-    });
+    }) };
   }
   addService() {
     if (this.role !== 'owner') return;
@@ -553,12 +602,10 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
   /* ---------- Pelanggan: hapus data ---------- */
   deleteCustomer(customer: any) {
-    const ok = window.confirm(`Hapus data pelanggan "${customer.customer_name}"?\n\nSeluruh riwayat pesanannya ikut dihapus permanen dan tidak dapat dikembalikan.`);
-    if (!ok) return;
-    this.api.deleteCustomer(customer.customer_name, customer.customer_phone || '').subscribe({
+    this.dialog = { title: `Hapus pelanggan ${customer.customer_name}`, message: 'Seluruh riwayat pesanannya ikut dihapus.', confirm: () => this.api.deleteCustomer(customer.customer_name, customer.customer_phone || '').subscribe({
       next: res => { this.notify(`${res.deleted} pesanan ${customer.customer_name} dihapus.`); this.loadDashboard(); },
       error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Gagal menghapus pelanggan.', true)
-    });
+    }) };
   }
 
   /* ---------- Layanan: edit & hapus ---------- */
@@ -588,16 +635,14 @@ export class AppComponent implements OnInit, AfterViewInit {
   deleteService(service: ServiceItem) {
     if (this.role !== 'owner') return;
     if (!service.id) return;
-    const ok = window.confirm(`Hapus layanan "${service.name}"?\n\nLayanan akan hilang dari katalog dan tidak dapat dipilih pada pesanan baru.`);
-    if (!ok) return;
-    this.api.deleteService(service.id).subscribe({
+    this.dialog = { title: `Hapus layanan ${service.name}`, message: 'Layanan akan hilang dari katalog dan tidak dapat dipilih pada pesanan baru.', confirm: () => this.api.deleteService(service.id!).subscribe({
       next: () => {
         this.services = this.services.filter(x => x.id !== service.id);
         if (this.newOrder.service_name === service.name && this.services.length) this.newOrder.service_name = this.services[0].name;
         this.notify('Layanan dihapus.');
       },
       error: (e: HttpErrorResponse) => this.notify(e.error?.message || 'Gagal menghapus layanan.', true)
-    });
+    }) };
   }
 
   /* ---------- Laporan: grafik per hari/minggu/bulan ---------- */
@@ -666,7 +711,7 @@ export class AppComponent implements OnInit, AfterViewInit {
     this.chartMax = this.niceMax(max) || 1;
     this.yTicks = [1, 0.75, 0.5, 0.25, 0].map(t => this.tickLabel(this.chartMax * t));
   }
-  tickLabel(v: number) { return this.reportMetric === 'orders' ? String(Math.round(v)) : this.fmtCompact.format(v); }
+  tickLabel(v: number) { return this.reportMetric === 'orders' ? String(Math.round(v)) : `Rp ${this.fmtCompact.format(v)}`; }
   metricValue(b: ReportBucket) { return this.reportMetric === 'orders' ? b.orders : b.revenue; }
   metricLabel(b: ReportBucket) { return this.reportMetric === 'orders' ? String(b.orders) : this.fmtCompact.format(b.revenue); }
   barPct(b: ReportBucket) {

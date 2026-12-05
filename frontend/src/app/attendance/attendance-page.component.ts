@@ -66,7 +66,9 @@ export class AttendancePageComponent implements OnDestroy {
       this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
       if (this.camera) this.camera.nativeElement.srcObject = this.stream;
     } catch {
-      this.error = 'Kamera tidak dapat dibuka. Izinkan akses kamera dan gunakan halaman HTTPS.';
+      this.error = !window.isSecureContext
+        ? 'Akses kamera memerlukan HTTPS (kecuali localhost). Buka halaman melalui koneksi aman.'
+        : 'Kamera tidak dapat dibuka. Periksa izin kamera pada browser dan coba lagi.';
     }
   }
 

@@ -1,55 +1,73 @@
 {
-  "hash": "51f5dd59",
-  "configHash": "4094ebd8",
-  "lockfileHash": "6b59f342",
-  "browserHash": "9504fc32",
+  "hash": "203d7fb0",
+  "configHash": "5c25e803",
+  "lockfileHash": "33da47d8",
+  "browserHash": "ef852f67",
   "optimized": {
     "@angular/common": {
       "src": "../../../../../../node_modules/@angular/common/fesm2022/common.mjs",
       "file": "@angular_common.js",
-      "fileHash": "56add90a",
+      "fileHash": "69d73421",
       "needsInterop": false
     },
     "@angular/common/http": {
       "src": "../../../../../../node_modules/@angular/common/fesm2022/http.mjs",
       "file": "@angular_common_http.js",
-      "fileHash": "3273c71a",
+      "fileHash": "30150919",
       "needsInterop": false
     },
     "@angular/core": {
       "src": "../../../../../../node_modules/@angular/core/fesm2022/core.mjs",
       "file": "@angular_core.js",
-      "fileHash": "99719dff",
+      "fileHash": "324a6f87",
       "needsInterop": false
     },
     "@angular/forms": {
       "src": "../../../../../../node_modules/@angular/forms/fesm2022/forms.mjs",
       "file": "@angular_forms.js",
-      "fileHash": "a33fd36e",
+      "fileHash": "f5acd7ce",
       "needsInterop": false
     },
     "@angular/platform-browser": {
       "src": "../../../../../../node_modules/@angular/platform-browser/fesm2022/platform-browser.mjs",
       "file": "@angular_platform-browser.js",
-      "fileHash": "ecbdff30",
+      "fileHash": "c6ec30fa",
+      "needsInterop": false
+    },
+    "@angular/router": {
+      "src": "../../../../../../node_modules/@angular/router/fesm2022/router.mjs",
+      "file": "@angular_router.js",
+      "fileHash": "629d762f",
+      "needsInterop": false
+    },
+    "esc-pos-encoder": {
+      "src": "../../../../../../node_modules/esc-pos-encoder/dist/esc-pos-encoder.esm.js",
+      "file": "esc-pos-encoder.js",
+      "fileHash": "76a1a3ea",
       "needsInterop": false
     },
     "jspdf": {
       "src": "../../../../../../node_modules/jspdf/dist/jspdf.es.min.js",
       "file": "jspdf.js",
-      "fileHash": "57ae9be1",
+      "fileHash": "ac85c3c2",
       "needsInterop": false
     },
     "jspdf-autotable": {
       "src": "../../../../../../node_modules/jspdf-autotable/dist/jspdf.plugin.autotable.mjs",
       "file": "jspdf-autotable.js",
-      "fileHash": "247fb643",
+      "fileHash": "07dcf1e0",
+      "needsInterop": false
+    },
+    "rxjs": {
+      "src": "../../../../../../node_modules/rxjs/dist/esm5/index.js",
+      "file": "rxjs.js",
+      "fileHash": "9cdae14d",
       "needsInterop": false
     },
     "zone.js": {
       "src": "../../../../../../node_modules/zone.js/fesm2015/zone.js",
       "file": "zone__js.js",
-      "fileHash": "4cc1735e",
+      "fileHash": "fec0ce6e",
       "needsInterop": true
     }
   },
@@ -63,20 +81,26 @@
     "index.es-HGOJF6NC": {
       "file": "index__es-HGOJF6NC.js"
     },
-    "chunk-CC7W4HSK": {
-      "file": "chunk-CC7W4HSK.js"
+    "chunk-WUUVWCMF": {
+      "file": "chunk-WUUVWCMF.js"
     },
-    "chunk-X3FCB3KO": {
-      "file": "chunk-X3FCB3KO.js"
+    "chunk-WRPZ3GJB": {
+      "file": "chunk-WRPZ3GJB.js"
+    },
+    "chunk-AFVRWM26": {
+      "file": "chunk-AFVRWM26.js"
+    },
+    "chunk-AZSONT6Z": {
+      "file": "chunk-AZSONT6Z.js"
     },
     "chunk-ZA7ENNAH": {
       "file": "chunk-ZA7ENNAH.js"
     },
-    "chunk-EOZKSR4E": {
-      "file": "chunk-EOZKSR4E.js"
+    "chunk-LBYP6ZDG": {
+      "file": "chunk-LBYP6ZDG.js"
     },
-    "chunk-WUUVWCMF": {
-      "file": "chunk-WUUVWCMF.js"
+    "chunk-RSS3ODKE": {
+      "file": "chunk-RSS3ODKE.js"
     },
     "chunk-I6DCS273": {
       "file": "chunk-I6DCS273.js"

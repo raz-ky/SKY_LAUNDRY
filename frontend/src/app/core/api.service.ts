@@ -8,6 +8,8 @@ export class ApiService {
   private base = environment.apiUrl;
   services() { return this.http.get<any[]>(`${this.base}/services`); }
   login(email: string, password: string) { return this.http.post<any>(`${this.base}/auth/login`, { email, password }); }
+  me() { return this.http.get<any>(`${this.base}/auth/me`); }
+  refresh(refresh_token: string) { return this.http.post<any>(`${this.base}/auth/refresh`, { refresh_token }); }
   attendanceLogin(nama: string, pin: string) { return this.http.post<any>(`${this.base}/attendance/login`, { nama, pin }); }
   attendanceToday() { return this.http.get<any>(`${this.base}/attendance/today`); }
   attendanceClockIn(data: any) { return this.http.post<any>(`${this.base}/attendance/clock-in`, data); }
