@@ -103,7 +103,7 @@ const writeAudit = async (req, action, table, recordId, oldValue, newValue, note
     record_id: String(recordId || ''),
     nilai_lama: oldValue ?? null,
     nilai_baru: newValue ?? null,
-    keterangan: String(note || '')
+    keterangan: String(note || [newValue?.keterangan, newValue?.nama, newValue?.customer_name, newValue?.order_code, newValue?.kategori].filter(Boolean).join(' · ') || action)
   });
   return error;
 };
@@ -171,7 +171,17 @@ app.post('/api/auth/login', asyncRoute(async (req, res) => {
     await authClient.auth.signOut();
     return res.status(403).json({ message: profile ? 'Akun ini tidak memiliki akses dashboard. Hubungi owner untuk mengatur role.' : 'Profil akun belum tersedia. Siapkan profil admin atau owner terlebih dahulu.' });
   }
-  res.json({ access_token: data.session.access_token, user: { id: data.user.id, email: data.user.email, ...profile } });
+  res.json({ access_token: data.session.access_token, refresh_token: data.session.refresh_token, user: { id: data.user.id, email: data.user.email, ...profile } });
+}));
+app.post('/api/auth/refresh', asyncRoute(async (req, res) => {
+  const refreshToken = String(req.body?.refresh_token || '');
+  if (!refreshToken) return res.status(400).json({ message: 'Refresh token tidak tersedia.' });
+  const { data, error } = await authClient.auth.refreshSession({ refresh_token: refreshToken });
+  if (error || !data.session?.access_token || !data.user?.id) return res.status(401).json({ message: 'Sesi login berakhir. Silakan login kembali.' });
+  const { data: profile, error: profileError } = await adminDb.from('profiles').select('role,full_name').eq('id', data.user.id).maybeSingle();
+  if (profileError) return fail(res, profileError);
+  if (!['owner', 'admin'].includes(profile?.role)) return res.status(403).json({ message: 'Akun ini tidak memiliki akses dashboard.' });
+  res.json({ access_token: data.session.access_token, refresh_token: data.session.refresh_token, user: { id: data.user.id, email: data.user.email, ...profile } });
 }));
 app.get('/api/auth/me', requireAuth, (req, res) => res.json({ user: { id: req.user.id, email: req.user.email, ...req.profile } }));
 
@@ -401,7 +411,7 @@ app.get('/api/owner/finance', requireAuth, requireOwner, asyncRoute(async (req, 
   const endDate = mode === 'month' ? new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10) : nextJakartaDate(value);
   const start = jakartaDayStart(startDate), end = jakartaDayStart(endDate);
   const expenseQuery = adminDb.from('pengeluaran').select('*').gte('tanggal', startDate).lt('tanggal', endDate).order('tanggal', { ascending: false });
-  const incomeQuery = adminDb.from('orders').select('id,order_code,customer_name,service_name,total_price,diskon,metode_pembayaran,created_at,dibayar_pada').eq('status_pembayaran', 'Lunas').gte('dibayar_pada', start).lt('dibayar_pada', end).order('dibayar_pada', { ascending: false });
+  const incomeQuery = adminDb.from('orders').select('id,order_code,customer_name,service_name,total_price,diskon,metode_pembayaran,created_at,dibayar_pada').eq('status_pembayaran', 'Lunas').gte('created_at', start).lt('created_at', end).order('created_at', { ascending: false });
   const discountQuery = adminDb.from('orders').select('id,order_code,customer_name,diskon,created_at').gt('diskon',0).gte('created_at',start).lt('created_at',end).order('created_at',{ascending:false});
   const [{ data: expenses, error: expenseError }, { data: income, error: incomeError }, { data: discounts, error: discountError }] = await Promise.all([expenseQuery, incomeQuery, discountQuery]);
   if (expenseError) return fail(res, expenseError);
@@ -493,9 +503,9 @@ app.get('/api/owner/cash-reconciliation', requireAuth, requireOwner, asyncRoute(
   if (orderError) return fail(res, orderError);
   if (depositError) return fail(res, depositError);
   const expected = (orders || []).reduce((sum,row) => sum + Number(row.total_price || 0),0);
-  const deposited = (deposits || []).reduce((sum,row) => sum + Number(row.jumlah || 0),0);
+  const totalDeposited = (deposits || []).reduce((sum,row) => sum + Number(row.jumlah || 0),0);
   const confirmed = (deposits || []).filter(row => row.status === 'Dikonfirmasi').reduce((sum,row) => sum + Number(row.jumlah || 0),0);
-  res.json({ date, expected, deposited, confirmed, pending: deposited-confirmed, difference: expected-deposited, deposits: deposits || [], orders: orders || [] });
+  res.json({ date, expected, deposited: totalDeposited, confirmed, pending: totalDeposited-confirmed, difference: expected-confirmed, deposits: deposits || [], orders: orders || [] });
 }));
 app.patch('/api/owner/cash-deposits/:id/confirm', requireAuth, requireOwner, asyncRoute(async (req, res) => {
   const { data: oldValue, error: readError } = await adminDb.from('setoran').select('*').eq('id',req.params.id).maybeSingle();
@@ -806,7 +816,7 @@ app.patch('/api/owner/attendance/:id', requireAuth, requireOwner, asyncRoute(asy
   res.json(data);
 }));
 app.delete('/api/owner/attendance/:id', requireAuth, requireOwner, asyncRoute(async (req, res) => {
-  const { data: row, error: readError } = await adminDb.from('absensi').select('id,foto_masuk_url,foto_pulang_url,bukti_pengajuan_url').eq('id', req.params.id).maybeSingle();
+  const { data: row, error: readError } = await adminDb.from('absensi').select('*,karyawan(nama)').eq('id', req.params.id).maybeSingle();
   if (readError) return fail(res, readError);
   if (!row) return res.status(404).json({ message: 'Catatan absensi tidak ditemukan.' });
   const paths = [...new Set([row.foto_masuk_url, row.foto_pulang_url, row.bukti_pengajuan_url].filter(Boolean))];
@@ -817,6 +827,8 @@ app.delete('/api/owner/attendance/:id', requireAuth, requireOwner, asyncRoute(as
   const { data, error } = await adminDb.from('absensi').delete().eq('id', row.id).select('id').maybeSingle();
   if (error) return fail(res, error);
   if (!data) return res.status(404).json({ message: 'Catatan absensi tidak ditemukan.' });
+  const auditError = await writeAudit(req, 'Hapus absensi', 'absensi', row.id, row, null, `${row.karyawan?.nama || 'Karyawan'} · ${row.tanggal}`);
+  if (auditError) return fail(res, auditError);
   res.json({ deleted: true });
 }));
 app.post('/api/maintenance/attendance', asyncRoute(async (req, res) => {
@@ -831,7 +843,7 @@ app.post('/api/maintenance/attendance', asyncRoute(async (req, res) => {
   res.json({ status: 'ok', date, checked: (employees || []).length });
 }));
 
-app.get('/api/admin/reports', requireAuth, requireOwner, asyncRoute(async (_req, res) => {
+app.get('/api/admin/reports', requireAuth, requireAdmin, asyncRoute(async (_req, res) => {
   const { data, error } = await adminDb.from('orders').select('total_price,status,status_pembayaran,created_at');
   if (error) return fail(res, error);
   const orders = data || [];
