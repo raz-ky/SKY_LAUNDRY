@@ -18,6 +18,7 @@ Run these migrations in the Supabase SQL Editor in this order:
 4. `supabase/migrations/20261122_order_payment_status.sql` to add the separate payment state.
 5. `supabase/migrations/20261123_financial_controls.sql` to add financial audit, approval, payment method, discount, deposit, and sequential invoice support. This migration also installs the transactional order creation function used by the API.
 6. `supabase/migrations/20261205_order_tracking_customers_delete_requests.sql` to add customer records, unit pricing, order item details, public tracking tokens, and owner-approved deletion requests. Run it after all migrations above.
+7. `supabase/migrations/20261206_tracking_token_backfill.sql` to backfill legacy tracking tokens to unique 64-character hex values. Run it after step 6; existing valid 64-character tokens are preserved.
 
 Set `OWNER_EMAIL`, `OWNER_PASSWORD`, `OWNER_NAME`, and the existing `ADMIN_EMAIL` in `backend/.env`, then run `npm run seed-roles` from `backend`. The script creates the owner if needed and ensures the existing account has role `admin`; rerunning it does not reset an existing owner's password. Change the temporary password in Supabase Dashboard → Authentication → Users after first login. Never commit `.env` or expose the Supabase service-role key in the frontend.
 

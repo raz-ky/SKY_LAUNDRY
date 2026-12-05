@@ -34,6 +34,7 @@ export const routes: Routes = [
   { path: 'karyawan/:id/absensi', ...dashboardPage(['owner']) },
   { path: 'laporan', ...dashboardPage(['owner']) },
   { path: 'jejak-audit', ...dashboardPage(['owner']) },
+  { path: 'permintaan-hapus', ...dashboardPage(['owner']) },
   { path: 'rekonsiliasi-kas', ...dashboardPage(['owner']) },
   { path: '**', redirectTo: '' }
 ];
