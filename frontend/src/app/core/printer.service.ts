@@ -20,8 +20,10 @@ export interface ReceiptOrder {
   customer_name: string;
   customer_phone?: string | null;
   service_name: string;
-  weight_kg: number;
+  weight_kg: number | null;
   total_price: number;
+  diskon?: number;
+  order_items?: { nama_item: string; jumlah: number; catatan?: string }[];
   status: string;
   created_at: string;
 }
@@ -236,8 +238,10 @@ export class PrinterService {
       timeZone: 'Asia/Jakarta'
     }).format(new Date(order.created_at));
     const total = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(Number(order.total_price) || 0);
+    const discount = Number(order.diskon) || 0;
+    const original = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format((Number(order.total_price) || 0) + discount);
 
-    return encoder
+    encoder
       .initialize()
       .align('center')
       .bold(true)
@@ -258,10 +262,15 @@ export class PrinterService {
       .line(`Tanggal: ${date}`)
       .line(`Pelanggan: ${order.customer_name} (${order.customer_phone || '-'})`)
       .line('-'.repeat(RECEIPT_WIDTH_COLUMNS))
-      .line(`Layanan: ${order.service_name}`)
-      .line(`Berat: ${Number(order.weight_kg)} kg`)
+      .line(`Layanan: ${order.service_name}`);
+    if (order.weight_kg) encoder.line(`Berat: ${Number(order.weight_kg)} kg`);
+    encoder.line('Rincian:');
+    for (const item of order.order_items || []) encoder.line(`${item.nama_item} x${item.jumlah}${item.catatan ? ` (${item.catatan})` : ''}`);
+    return encoder
+      .line(`Harga asli: Rp ${original}`)
+      .line(`Diskon: Rp ${new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(discount)}`)
       .bold(true)
-      .line(`Total: Rp ${total}`)
+      .line(`Total setelah diskon: Rp ${total}`)
       .bold(false)
       .line(`Status: ${order.status}`)
       .line('-'.repeat(RECEIPT_WIDTH_COLUMNS))
