@@ -604,13 +604,19 @@ app.get('/api/owner/finance', requireAuth, requireOwner, asyncRoute(async (req, 
   if (incomeError) return fail(res, incomeError);
   if (discountError) return fail(res, discountError);
   const totalIncome = (income || []).reduce((sum, row) => sum + Number(row.total_price || 0), 0);
+  const incomeByMethod = { Cash: 0, QRIS: 0, Transfer: 0, EDC: 0 };
+  for (const row of income || []) {
+    const method = String(row.metode_pembayaran || '').toLowerCase();
+    const key = method === 'tunai' || method === 'cash' ? 'Cash' : method === 'qris' ? 'QRIS' : method === 'transfer' ? 'Transfer' : method === 'edc' ? 'EDC' : null;
+    if (key) incomeByMethod[key] += Number(row.total_price || 0);
+  }
   const totalExpense = (expenses || []).filter(row => row.status_persetujuan === 'Disetujui').reduce((sum, row) => sum + Number(row.jumlah || 0), 0);
   const expenseRows = await Promise.all((expenses || []).map(async row => {
     if (!row.bukti_url) return row;
     const { data } = await adminDb.storage.from('attendance-private').createSignedUrl(row.bukti_url, 300);
     return { ...row, bukti_signed_url: data?.signedUrl || null };
   }));
-  res.json({ mode, value, income: income || [], discounts: discounts || [], expenses: expenseRows, total_income: totalIncome, total_expense: totalExpense, net: totalIncome - totalExpense, categories: expenseCategories });
+  res.json({ mode, value, income: income || [], income_by_method: incomeByMethod, discounts: discounts || [], expenses: expenseRows, total_income: totalIncome, total_expense: totalExpense, net: totalIncome - totalExpense, categories: expenseCategories });
 }));
 app.post('/api/owner/expenses', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const body = req.body || {};

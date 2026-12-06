@@ -65,6 +65,8 @@ export class AppComponent implements OnInit, AfterViewInit {
   expenseReviewReason = '';
   filteredOrders: Order[] = [];
   orderFilter = 'Semua';
+  expandedOrderId: string | null = null;
+  orderFiltersOpen = false;
   adminSearch = '';
   filterDate = '';
   editingOrder: Order | null = null;
@@ -104,7 +106,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   financeMode: 'day' | 'month' = 'day';
   financeDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
   reconciliationDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
-  finance: any = { income: [], expenses: [], total_income: 0, total_expense: 0, net: 0, categories: [] };
+  finance: any = { income: [], income_by_method: { Cash: 0, QRIS: 0, Transfer: 0, EDC: 0 }, expenses: [], total_income: 0, total_expense: 0, net: 0, categories: [] };
   expenseDraft: any = { tanggal: this.financeDate, kategori: 'Deterjen', keterangan: '', jumlah: null, bukti: '' };
   expenseCategories = ['Deterjen','Listrik','Gaji','Perawatan Mesin','Lain-lain'];
   editingExpenseId: string | null = null;
@@ -118,6 +120,7 @@ export class AppComponent implements OnInit, AfterViewInit {
   shopSettings: any = null;
   manualAttendance: any = { karyawan_id: '', tanggal: this.financeDate, status: 'Hadir', jam_masuk: '', jam_pulang: '', keterangan: '' };
   auditRows: any[] = [];
+  auditPage = 0;
   auditFilters: any = { start: '', end: '', user_id: '', aksi: '' };
   sequenceGapStart = `${this.financeDate.slice(0,7)}-01`;
   sequenceGapEnd = this.financeDate;
@@ -301,6 +304,7 @@ export class AppComponent implements OnInit, AfterViewInit {
     return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`;
   }
   clearDateRange() { this.filterDate = ''; this.applyFilter(); }
+  toggleOrderCard(id: string) { this.expandedOrderId=this.expandedOrderId===id ? null : id; }
   changeTab(tab: string) {
     const adminTabs = ['overview', 'orders', 'customers', 'services', 'settings', 'expense-request', 'deposit'];
     const ownerTabs = [...adminTabs, 'reports', 'finance', 'attendance', 'employees', 'audit', 'cash-reconciliation', 'delete-requests'];
@@ -343,8 +347,11 @@ export class AppComponent implements OnInit, AfterViewInit {
     if (this.role !== 'owner') return;
     this.auditLoading = true;
     const filters = Object.fromEntries(Object.entries(this.auditFilters).filter(([, value]) => Boolean(value)));
+    this.auditPage = 0;
     this.api.auditLogs(filters).subscribe({ next: rows => { this.auditRows = rows; this.auditLoading=false; }, error: (e: HttpErrorResponse) => { this.auditLoading=false; this.notify(e.error?.message || 'Jejak audit gagal dimuat.', true); } });
   }
+  get pagedAuditRows() { return this.auditRows.slice(this.auditPage * 20, (this.auditPage + 1) * 20); }
+  get auditPageCount() { return Math.max(1, Math.ceil(this.auditRows.length / 20)); }
   loadSequenceGaps() {
     if (this.role !== 'owner') return;
     this.reportsLoading = true;
