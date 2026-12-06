@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnDestroy, OnInit, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
+import { Subscription, interval } from 'rxjs';
 import { ApiService } from '../core/api.service';
 
 @Component({
@@ -14,14 +15,16 @@ import { ApiService } from '../core/api.service';
       <hr><div class="price-comparison"><div><small>Harga asli</small><strong>{{order.total_price + (order.diskon || 0) | currency:'IDR':'symbol':'1.0-0':'id'}}</strong></div>
       <div><small>Setelah diskon</small><strong>{{order.total_price | currency:'IDR':'symbol':'1.0-0':'id'}}</strong></div></div>
       <p>Diskon: <b>− {{order.diskon || 0 | currency:'IDR':'symbol':'1.0-0':'id'}}</b></p>
-      <p>Status: {{order.status}} · Pembayaran: {{order.status_pembayaran}}</p>
+      <p>Status cucian: <b>{{order.status}}</b></p><p>Pembayaran: {{order.status_pembayaran}} · {{order.metode_pembayaran || 'Belum dipilih'}}</p>
       <button type="button" class="btn btn-primary" (click)="print()">Cetak Nota</button>
     }
   </section></main>`
 })
-export class ReceiptPageComponent implements OnInit {
+export class ReceiptPageComponent implements OnInit, OnDestroy {
   private route=inject(ActivatedRoute); private api=inject(ApiService);
   order:any=null; loading=true; error='';
-  ngOnInit(){const token=this.route.snapshot.paramMap.get('token')||'';this.api.trackToken(token).subscribe({next:row=>{this.order=row;this.loading=false;},error:e=>{this.error=e.error?.message||'Nota tidak ditemukan.';this.loading=false;}});}
+  private statusRefresh?: Subscription;
+  ngOnInit(){const token=this.route.snapshot.paramMap.get('token')||'';const refresh=()=>this.api.trackToken(token).subscribe({next:row=>{this.order=row;this.loading=false;this.error='';},error:e=>{if(!this.order){this.error=e.error?.message||'Nota tidak ditemukan.';this.loading=false;}}});refresh();this.statusRefresh=interval(30000).subscribe(refresh);}
+  ngOnDestroy(){this.statusRefresh?.unsubscribe();}
   print(){window.print();}
 }
