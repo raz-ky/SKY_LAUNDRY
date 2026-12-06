@@ -302,7 +302,7 @@ app.get('/api/orders/track/:code', asyncRoute(async (req, res) => {
 app.get('/api/orders/track/token/:token', asyncRoute(async (req,res) => {
   const token=String(req.params.token || '');
   if(!/^[a-f0-9]{64}$/.test(token)) return res.status(404).json({message:'Tautan lacak tidak valid.'});
-  const {data,error}=await adminDb.from('orders').select('order_code,service_name,pricing_type,weight_kg,total_price,diskon,status,status_pembayaran,created_at,updated_at,order_items(nama_item,jumlah,catatan,harga_satuan)').eq('tracking_token',token).maybeSingle();
+  const {data,error}=await adminDb.from('orders').select('order_code,customer_name,service_name,pricing_type,weight_kg,total_price,diskon,metode_pembayaran,status,status_pembayaran,created_at,updated_at,order_items(id,nama_item,jumlah,catatan,harga_satuan)').eq('tracking_token',token).maybeSingle();
   if(error) return fail(res,error);
   if(!data) return res.status(404).json({message:'Pesanan tidak ditemukan.'});
   res.json(data);
@@ -317,17 +317,18 @@ app.get('/api/admin/orders', requireAuth, requireAdmin, asyncRoute(async (req, r
 }));
 app.post('/api/admin/orders', requireAuth, requireAdmin, asyncRoute(async (req, res) => {
   const b = req.body || {};
-  const weight = Number(b.weight_kg), discount = Number(b.diskon || 0), items=normalizeOrderItems(b.items);
+  const weight = Number(b.weight_kg), discount = Number(b.diskon || 0), items=normalizeOrderItems(b.items), paymentMethod=String(b.payment_method || '');
   if (!String(b.customer_name || '').trim() || !String(b.service_name || '').trim() || !items || !Number.isFinite(discount) || discount < 0) return res.status(400).json({ message: 'Nama pelanggan, layanan, rincian item, dan diskon wajib valid.' });
+  if (!paymentMethods.includes(paymentMethod)) return res.status(400).json({message:'Pilih metode pembayaran Tunai, QRIS, Transfer, atau EDC.'});
   if (b.pricing_type==='kg' && (!Number.isFinite(weight) || weight <= 0)) return res.status(400).json({ message:'Berat kiloan wajib lebih dari nol.' });
   const { data, error } = await adminDb.rpc('create_laundry_order', {
     p_customer_name: String(b.customer_name).trim(), p_customer_phone: String(b.customer_phone || '').trim(), p_customer_id: b.customer_id || null,
     p_service_name: String(b.service_name).trim(), p_weight_kg: b.pricing_type==='unit' ? null : weight, p_notes: String(b.notes || '').trim(),
-    p_discount: discount, p_owner_override: req.profile.role === 'owner', p_items:items
+    p_discount: discount, p_owner_override: req.profile.role === 'owner', p_items:items, p_payment_method:paymentMethod
   });
   if (error?.code === 'P0001') return res.status(400).json({ message: error.message });
   if (error) return fail(res, error);
-  const auditError = await writeAudit(req, 'Buat order', 'orders', data.id, null, data, discount ? `Diskon Rp ${discount}` : '');
+  const auditError = await writeAudit(req, 'Buat order', 'orders', data.id, null, data, `Metode pilihan: ${paymentMethod}${discount ? ` · Diskon Rp ${discount}` : ''}`);
   if (auditError) return fail(res, auditError);
   const {data:orderItems,error:itemError}=await adminDb.from('order_items').select('*').eq('order_id',data.id);
   if(itemError) return fail(res,itemError);

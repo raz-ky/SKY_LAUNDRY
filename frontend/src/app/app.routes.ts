@@ -1,6 +1,7 @@
 import { Component, inject } from '@angular/core';
 import { CanActivateFn, Router, Routes } from '@angular/router';
 import { TrackingPageComponent } from './tracking/tracking-page.component';
+import { ReceiptPageComponent } from './tracking/receipt-page.component';
 
 @Component({ standalone: true, template: '' })
 class RoutedPageComponent {}
@@ -20,6 +21,7 @@ export const routes: Routes = [
   { path: 'login', ...publicPage },
   { path: 'lacak', ...publicPage },
   { path: 'lacak/:token', component: TrackingPageComponent },
+  { path: 'nota/:token', component: ReceiptPageComponent },
   { path: 'absensi-karyawan', ...publicPage },
   { path: 'dashboard', ...dashboardPage(['owner','admin']) },
   { path: 'pesanan', ...dashboardPage(['owner','admin']) },
