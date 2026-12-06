@@ -64,6 +64,9 @@ export class AppComponent implements OnInit, AfterViewInit {
   pendingReviewExpense: any = null;
   expenseReviewReason = '';
   filteredOrders: Order[] = [];
+  attendanceDetailLoading = false;
+  showAttendanceDetailModal = false;
+  attendanceDetailPdfBusy = false;
   orderFilter = 'Semua';
   expandedOrderId: string | null = null;
   orderFiltersOpen = false;
@@ -170,7 +173,7 @@ export class AppComponent implements OnInit, AfterViewInit {
     const employeeAttendance = path.match(/^\/karyawan\/([^/]+)\/absensi$/);
     if (employeeAttendance) { this.view='dashboard'; this.tab='employee-detail'; if(this.role==='owner') this.loadEmployeeAttendanceDetail(employeeAttendance[1]); return; }
     if (path === '/' || path === '/lacak') { this.view='landing'; if (path==='/lacak') window.setTimeout(() => document.getElementById('track')?.scrollIntoView({behavior:'smooth'})); return; }
-    const tabs: Record<string,string> = {'/dashboard':'overview','/pesanan':'orders','/pelanggan':'customers','/layanan':'services','/keuangan':'finance','/absensi':'attendance','/karyawan':'employees','/laporan':'reports','/pengaturan':'settings','/jejak-audit':'audit','/rekonsiliasi-kas':'cash-reconciliation','/pengeluaran':'expense-request','/setoran':'deposit','/permintaan-hapus':'delete-requests'};
+    const tabs: Record<string,string> = {'/dashboard':'overview','/pesanan':'orders','/riwayat-pesanan':'order-history','/pelanggan':'customers','/layanan':'services','/keuangan':'finance','/absensi':'attendance','/karyawan':'employees','/laporan':'reports','/pengaturan':'settings','/jejak-audit':'audit','/rekonsiliasi-kas':'cash-reconciliation','/pengeluaran':'expense-request','/setoran':'deposit','/permintaan-hapus':'delete-requests'};
     if (tabs[path]) { this.view='dashboard'; this.tab=tabs[path]; if (this.role) { this.loadDashboard(); this.changeTabData(this.tab); } }
   }
   private changeTabData(tab: string) { if(tab==='finance') this.loadFinance(); if(tab==='employees') this.loadEmployees(); if(tab==='attendance') this.loadAttendance(); if(tab==='settings') this.loadOwnerSettings(); if(tab==='audit') this.loadAuditLogs(); if(tab==='reports') this.loadSequenceGaps(); if(tab==='cash-reconciliation') this.loadCashReconciliation(); if(tab==='delete-requests') this.loadDeleteRequests(); }
@@ -267,6 +270,7 @@ export class AppComponent implements OnInit, AfterViewInit {
     const from = this.filterDate ? new Date(`${this.filterDate}T00:00:00`) : null;
     const to = this.filterDate ? new Date(`${this.filterDate}T23:59:59.999`) : null;
     this.filteredOrders=this.orders.filter(o => {
+      if (this.isHistoryOrder(o)) return false;
       if (this.orderFilter === 'Siap >3 hari') { if (o.status !== 'Selesai' || Date.now()-new Date(o.updated_at || o.created_at).getTime() <= 3*86400000) return false; }
       else if (this.orderFilter !== 'Semua' && o.status !== this.orderFilter) return false;
       if (q && !(o.order_code?.toLowerCase().includes(q) || o.customer_name?.toLowerCase().includes(q))) return false;
@@ -305,8 +309,11 @@ export class AppComponent implements OnInit, AfterViewInit {
   }
   clearDateRange() { this.filterDate = ''; this.applyFilter(); }
   toggleOrderCard(id: string) { this.expandedOrderId=this.expandedOrderId===id ? null : id; }
+  isHistoryOrder(order: Order) { return order.status_pembayaran==='Lunas' && order.status==='Diambil'; }
+  get historyOrders() { const q=this.adminSearch.trim().toLowerCase(); return this.orders.filter(order=>this.isHistoryOrder(order) && (!q || order.order_code.toLowerCase().includes(q) || order.customer_name.toLowerCase().includes(q))); }
+  get activeOrderCount() { return this.orders.filter(order=>!this.isHistoryOrder(order)).length; }
   changeTab(tab: string) {
-    const adminTabs = ['overview', 'orders', 'customers', 'services', 'settings', 'expense-request', 'deposit'];
+    const adminTabs = ['overview', 'orders', 'order-history', 'customers', 'services', 'settings', 'expense-request', 'deposit'];
     const ownerTabs = [...adminTabs, 'reports', 'finance', 'attendance', 'employees', 'audit', 'cash-reconciliation', 'delete-requests'];
     if (!(this.role === 'owner' ? ownerTabs : adminTabs).includes(tab)) {
       this.tab = 'overview';
@@ -316,13 +323,30 @@ export class AppComponent implements OnInit, AfterViewInit {
     }
     if (this.tab !== tab) this.expenseDraft = { tanggal: this.financeDate, kategori: 'Deterjen', keterangan: '', jumlah: null, bukti: '' };
     this.tab=tab; this.mobileMenu=false;
-    const paths: Record<string,string> = {overview:'/dashboard',orders:'/pesanan',customers:'/pelanggan',services:'/layanan',settings:'/pengaturan','expense-request':'/pengeluaran',deposit:'/setoran',finance:'/keuangan',attendance:'/absensi',employees:'/karyawan',reports:'/laporan',audit:'/jejak-audit','cash-reconciliation':'/rekonsiliasi-kas','delete-requests':'/permintaan-hapus'};
+    const paths: Record<string,string> = {overview:'/dashboard',orders:'/pesanan','order-history':'/riwayat-pesanan',customers:'/pelanggan',services:'/layanan',settings:'/pengaturan','expense-request':'/pengeluaran',deposit:'/setoran',finance:'/keuangan',attendance:'/absensi',employees:'/karyawan',reports:'/laporan',audit:'/jejak-audit','cash-reconciliation':'/rekonsiliasi-kas','delete-requests':'/permintaan-hapus'};
     const path = paths[tab] || '/dashboard';
     if (this.router.url.split('?')[0] === path) this.changeTabData(tab);
     else void this.router.navigateByUrl(path);
   }
   loadDeleteRequests() { if (this.role === 'owner') this.api.deleteRequests().subscribe({ next: rows => this.deleteRequestRows=rows || [], error: e => this.notify(e.error?.message || 'Antrean penghapusan gagal dimuat.', true) }); }
-  loadEmployeeAttendanceDetail(id: string) { this.attendanceDetailEmployeeId=id; this.api.employeeAttendanceDetail(id,this.attendanceDetailMonth).subscribe({next:data=>this.attendanceDetail=data,error:e=>this.notify(e.error?.message || 'Detail absensi gagal dimuat.',true)}); }
+  loadEmployeeAttendanceDetail(id: string) { this.attendanceDetailEmployeeId=id; this.attendanceDetailLoading=true; this.api.employeeAttendanceDetail(id,this.attendanceDetailMonth).subscribe({next:data=>{this.attendanceDetail=data;this.attendanceDetailLoading=false;},error:e=>{this.attendanceDetailLoading=false;this.notify(e.error?.message || 'Detail absensi gagal dimuat.',true);}}); }
+  openAttendanceDetailModal(employee: any) { this.attendanceDetailMonth=this.attendanceMonth; this.attendanceDetail=null; this.showAttendanceDetailModal=true; this.loadEmployeeAttendanceDetail(employee.id); }
+  closeAttendanceDetailModal() { this.showAttendanceDetailModal=false; }
+  async printAttendanceDetailPdf() {
+    if (!this.attendanceDetail?.employee || this.attendanceDetailPdfBusy) return;
+    this.attendanceDetailPdfBusy=true;
+    try {
+      const [{ jsPDF }, autoTableMod] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
+      const doc = new jsPDF({ unit:'pt', format:'a4' });
+      const monthLabel = new Intl.DateTimeFormat('id-ID',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(`${this.attendanceDetailMonth}-01T00:00:00Z`));
+      doc.setFontSize(16); doc.text(`Rincian Absensi — ${this.attendanceDetail.employee.nama}`,40,42);
+      doc.setFontSize(11); doc.text(monthLabel,40,62);
+      autoTableMod.default(doc,{startY:78,head:[['Tanggal','Status','Masuk','Pulang']],body:(this.attendanceDetail.days || []).map((day:any)=>[day.tanggal,day.status,day.jam_masuk ? new Date(day.jam_masuk).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jakarta'}) : '—',day.jam_pulang ? new Date(day.jam_pulang).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Jakarta'}) : '—']),styles:{fontSize:9},headStyles:{fillColor:[12,126,137]}});
+      const safeName=String(this.attendanceDetail.employee.nama).replace(/[^a-z0-9-]+/gi,'-');
+      doc.save(`absensi-${safeName}-${this.attendanceDetailMonth}.pdf`);
+    } catch { this.notify('PDF rincian absensi gagal dibuat.',true); }
+    finally { this.attendanceDetailPdfBusy=false; }
+  }
   openEmployeeAttendance(employee: any) { this.attendanceDetailMonth=this.attendanceMonth; void this.router.navigateByUrl(`/karyawan/${employee.id}/absensi`); this.loadEmployeeAttendanceDetail(employee.id); }
   changeAttendanceDetailMonth(month: string) { this.attendanceDetailMonth=month; if(this.attendanceDetailEmployeeId) this.loadEmployeeAttendanceDetail(this.attendanceDetailEmployeeId); }
   decideDeleteRequest(row: any, decision: 'approve'|'reject') {

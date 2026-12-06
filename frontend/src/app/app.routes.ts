@@ -25,6 +25,7 @@ export const routes: Routes = [
   { path: 'absensi-karyawan', ...publicPage },
   { path: 'dashboard', ...dashboardPage(['owner','admin']) },
   { path: 'pesanan', ...dashboardPage(['owner','admin']) },
+  { path: 'riwayat-pesanan', ...dashboardPage(['owner','admin']) },
   { path: 'pelanggan', ...dashboardPage(['owner','admin']) },
   { path: 'layanan', ...dashboardPage(['owner','admin']) },
   { path: 'pengaturan', ...dashboardPage(['owner','admin']) },
